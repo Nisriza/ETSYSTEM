@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin, Landmark, ChevronRight, Loader2, AlertTriangle, Camera } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import type { Station } from '../types.ts';
@@ -13,31 +13,62 @@ interface Attraction {
 
 interface AttractionsResponse {
   station: { id: number; name: string; state: string };
+  category?: string;
   attractions: Attraction[];
   aiConfigured: boolean;
   generatedAt: string | null;
 }
 
+const CATEGORIES: Array<{ id: string; en: string; bm: string }> = [
+  { id: 'all', en: 'All', bm: 'Semua' },
+  { id: 'food', en: 'Food', bm: 'Makanan' },
+  { id: 'nature', en: 'Nature', bm: 'Alam' },
+  { id: 'view', en: 'Scenic view', bm: 'Pemandangan' },
+  { id: 'historical', en: 'Historical', bm: 'Sejarah' },
+  { id: 'culture', en: 'Culture', bm: 'Budaya' },
+  { id: 'shopping', en: 'Shopping', bm: 'Beli-belah' },
+];
+
+const BM_CATEGORY: Record<string, string> = {
+  Food: 'Makanan',
+  Nature: 'Alam',
+  'Scenic view': 'Pemandangan',
+  Historical: 'Sejarah',
+  Culture: 'Budaya',
+  Shopping: 'Beli-belah',
+  Heritage: 'Warisan',
+  'Theme Park': 'Taman tema',
+  Beach: 'Pantai',
+  Landmark: 'Mercu tanda',
+  Museum: 'Muzium',
+  Other: 'Lain-lain',
+  general: 'Am',
+};
+
 const COPY = {
   en: {
     title: 'Nearby Attractions',
-    subtitle: 'Tap a station to see tourist spots around it, nearest first.',
+    subtitle: 'Pick a station and a category to see tourist spots, nearest first.',
+    categories: 'Category',
     loading: 'Finding attractions…',
-    empty: 'No attractions found near this station yet.',
+    empty: 'No attractions found for this category yet.',
     error: 'Could not load attractions. Please try again.',
     notConfigured: 'AI suggestions are not configured yet (GEMINI_API_KEY).',
     aiNote: 'Distances are approximate and AI-generated.',
     curatedBadge: 'On file',
+    count: (n: number) => `${n} place${n === 1 ? '' : 's'}`,
   },
   bm: {
     title: 'Tarikan Berdekatan',
-    subtitle: 'Tekan stesen untuk melihat tempat menarik di sekitarnya, yang terdekat dahulu.',
+    subtitle: 'Pilih stesen dan kategori untuk melihat tempat menarik, yang terdekat dahulu.',
+    categories: 'Kategori',
     loading: 'Mencari tarikan…',
-    empty: 'Tiada tarikan ditemui berhampiran stesen ini lagi.',
+    empty: 'Tiada tarikan untuk kategori ini lagi.',
     error: 'Gagal memuatkan tarikan. Sila cuba lagi.',
     notConfigured: 'Cadangan AI belum dikonfigurasikan (GEMINI_API_KEY).',
     aiNote: 'Jarak adalah anggaran dan dijana AI.',
     curatedBadge: 'Dalam rekod',
+    count: (n: number) => `${n} tempat`,
   },
 } as const;
 
@@ -48,44 +79,58 @@ interface StationAttractionsProps {
 }
 
 /**
- * Click-a-station → nearby attractions list, sorted by proximity.
- * Data comes from GET /api/stations/:id/attractions (curated Destinations
- * first, then cached AI-generated suggestions with approximate distances).
+ * Click-a-station → nearby attractions, filtered by category and sorted by
+ * proximity. Data comes from GET /api/stations/:id/attractions?category=…
+ * (curated Destinations first, then cached AI suggestions with km distances).
  */
 export default function StationAttractions({ stations, token, lang }: StationAttractionsProps) {
   const c = COPY[lang];
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [category, setCategory] = useState('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AttractionsResponse | null>(null);
 
-  const selectStation = async (id: number) => {
-    if (selectedId === id) {
-      setSelectedId(null);
-      setResult(null);
-      setError(null);
-      return;
-    }
-    setSelectedId(id);
+  useEffect(() => {
+    if (selectedId == null) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    const params = new URLSearchParams();
+    if (category !== 'all') params.set('category', category);
+    const query = params.toString();
+
+    apiFetch(`/api/stations/${selectedId}/attractions${query ? `?${query}` : ''}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.error_bm || c.error);
+        if (active) setResult(data as AttractionsResponse);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : c.error);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedId, category, token, lang]);
+
+  const selectStation = (id: number) => {
+    setSelectedId((current) => (current === id ? null : id));
     setResult(null);
     setError(null);
-    setLoading(true);
-    try {
-      const res = await apiFetch(`/api/stations/${id}/attractions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || c.error);
-      } else {
-        setResult(data as AttractionsResponse);
-      }
-    } catch {
-      setError(c.error);
-    } finally {
-      setLoading(false);
-    }
   };
+
+  const categoryLabel = (value: string) =>
+    lang === 'bm' ? BM_CATEGORY[value] || value : value;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="station-attractions-card">
@@ -112,6 +157,26 @@ export default function StationAttractions({ stations, token, lang }: StationAtt
         ))}
       </div>
 
+      <div className="mt-3 pt-3 border-t border-slate-100" id="station-attractions-categories">
+        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">{c.categories}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategory(cat.id)}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                category === cat.id
+                  ? 'bg-amber-400 text-slate-900 border-amber-400'
+                  : 'bg-white text-slate-500 border-slate-200 hover:border-amber-300 hover:text-amber-700'
+              }`}
+            >
+              {cat[lang]}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {loading && (
         <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 font-semibold">
           <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
@@ -131,6 +196,7 @@ export default function StationAttractions({ stations, token, lang }: StationAtt
           <p className="text-[11px] font-bold text-slate-700 mb-2 flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 text-indigo-500" />
             {result.station.name}
+            <span className="ml-auto font-semibold text-slate-400">{c.count(result.attractions.length)}</span>
           </p>
           {result.attractions.length === 0 ? (
             <p className="text-[11px] text-slate-400 italic">
@@ -148,7 +214,7 @@ export default function StationAttractions({ stations, token, lang }: StationAtt
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span className="text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">
-                          {a.category}
+                          {categoryLabel(a.category)}
                         </span>
                         {a.source === 'curated' && (
                           <span className="text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600">

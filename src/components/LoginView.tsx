@@ -57,7 +57,7 @@ const COPY = {
     googleLabel: 'Sign in with Google',
     googleLoading: 'Redirecting to Google...',
     googleUnavailable:
-      'Google sign-in needs the API server, which this deployment cannot reach yet. Deploy the API (README → Deployment), set VITE_API_BASE_URL on Vercel, then redeploy.',
+      'Google sign-in is unavailable because the API function has no Supabase credentials. Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel → Environment Variables, then redeploy.',
     errRequired: 'Username and password are required.',
     errFullName: 'Please specify your Full Name.',
     errRegister: 'Failed to complete registration.',
@@ -122,7 +122,7 @@ const COPY = {
     googleLabel: 'Log masuk dengan Google',
     googleLoading: 'Mengalih ke Google...',
     googleUnavailable:
-      'Log masuk Google memerlukan pelayan API, yang belum dapat dihubungi oleh deployment ini. Deploy API tersebut (README → Deployment), tetapkan VITE_API_BASE_URL di Vercel, kemudian deploy semula.',
+      'Log masuk Google tidak tersedia kerana fungsi API tiada kredensial Supabase. Tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY dalam Vercel → Environment Variables, kemudian deploy semula.',
     errRequired: 'Nama pengguna dan kata laluan diperlukan.',
     errFullName: 'Sila isi Nama Penuh anda.',
     errRegister: 'Pendaftaran gagal dilengkapkan.',

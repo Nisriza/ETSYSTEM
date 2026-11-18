@@ -1,6 +1,6 @@
 // `.env.local` wins over `.env` (dotenv never overwrites an already-set key).
 // Real process environment variables always win over both, which is how
-// Render/Railway/Vercel inject configuration.
+// Vercel injects configuration into the serverless functions.
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ quiet: true });
@@ -8,9 +8,8 @@ dotenv.config({ quiet: true });
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { createServer as createViteServer } from 'vite';
 import bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
@@ -75,11 +74,10 @@ const PORT = Number(process.env.PORT) || 3000;
 // ==========================================
 // CORS
 // ------------------------------------------
-// In production the SPA is served from a different origin (Vercel) than this
-// API (Render/Railway), so the browser needs explicit permission. CORS_ORIGINS
-// is a comma-separated allowlist, e.g.
-//   CORS_ORIGINS=https://etsystem-zeta.vercel.app,http://localhost:3000
-// Requests with no Origin header (curl, same-origin, server-to-server) pass.
+// On Vercel the SPA and this API share one origin, so CORS is not needed.
+// CORS_ORIGINS remains as a comma-separated allowlist for other hosts (for
+// example a separate local frontend) and for curl/server-to-server calls,
+// which send no Origin header and always pass.
 const allowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim().replace(/\/$/, ''))
@@ -109,8 +107,50 @@ app.use((req: any, res: any, next: any) => {
 app.use(express.json({ limit: '500mb' }));
 app.use(express.urlencoded({ limit: '500mb', extended: true }));
 
-// Memory session store mapping token -> user
-const sessionStore = new Map<string, { id: number; full_name: string; username: string; role: string; status: string }>();
+// ==========================================
+// STATELESS SESSIONS
+// ------------------------------------------
+// On Vercel each /api request can land on a different function instance, so an
+// in-memory token Map would lose sessions between calls. Instead the token
+// carries a signed copy of the session. Every request verifies the signature
+// and still checks the database for the user's current status.
+// ==========================================
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  'ets-local-development-secret';
+
+interface SessionUser {
+  id: number;
+  full_name: string;
+  username: string;
+  role: string;
+  status: string;
+}
+
+function signSessionPayload(payload: string): string {
+  return createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+}
+
+function createSessionToken(user: SessionUser): string {
+  const payload = Buffer.from(JSON.stringify(user), 'utf8').toString('base64url');
+  return `${payload}.${signSessionPayload(payload)}`;
+}
+
+function readSessionToken(token: string): SessionUser | null {
+  try {
+    const [payload, signature] = String(token || '').split('.');
+    if (!payload || !signature) return null;
+    const expected = Buffer.from(signSessionPayload(payload));
+    const actual = Buffer.from(signature);
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+    const user = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!user || typeof user.id !== 'number' || typeof user.role !== 'string') return null;
+    return user as SessionUser;
+  } catch {
+    return null;
+  }
+}
 
 // Auth Middleware
 async function authenticateToken(req: any, res: any, next: any) {
@@ -121,12 +161,12 @@ async function authenticateToken(req: any, res: any, next: any) {
     return res.status(401).json({ error: 'Token missing' });
   }
 
-  const userSession = sessionStore.get(token);
+  const userSession = readSessionToken(token);
   if (!userSession) {
     return res.status(403).json({ error: 'Session expired or invalid' });
   }
 
-  // Guest sessions are in-memory only and have no Users row
+  // Guest sessions have no Users row
   if (userSession.role === 'guest') {
     req.user = userSession;
     return next();
@@ -137,12 +177,10 @@ async function authenticateToken(req: any, res: any, next: any) {
   const dbUser = await db.get('SELECT id, full_name, username, role, status FROM Users WHERE id = ?', [userSession.id]);
 
   if (!dbUser) {
-    sessionStore.delete(token);
     return res.status(403).json({ error: 'User record deleted' });
   }
 
   if (dbUser.status !== 'active' && dbUser.status !== 'approved') {
-    sessionStore.delete(token);
     return res.status(403).json({ error: 'User is suspended' });
   }
 
@@ -267,17 +305,15 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Invalid username or password.' });
     }
 
-    // Generate Session Token
-    const sessionToken = randomBytes(32).toString('hex');
-    const sessionUser = {
+    // Generate a signed, self-contained session token (works across Vercel functions)
+    const sessionUser: SessionUser = {
       id: user.id,
       full_name: user.full_name,
       username: user.username,
       role: user.role,
       status: user.status
     };
-
-    sessionStore.set(sessionToken, sessionUser);
+    const sessionToken = createSessionToken(sessionUser);
 
     // Save language preference if provided. Older schemas only allowed
     // 'en'/'ms', so a failed preference update must not block sign-in.
@@ -310,16 +346,14 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.post('/api/auth/guest', async (req, res) => {
   try {
-    const sessionToken = randomBytes(32).toString('hex');
-    const guestUser = {
+    const guestUser: SessionUser = {
       id: 0,
       full_name: 'Guest',
       username: 'guest',
       role: 'guest',
       status: 'active'
     };
-
-    sessionStore.set(sessionToken, guestUser);
+    const sessionToken = createSessionToken(guestUser);
 
     res.json({ token: sessionToken, user: guestUser });
   } catch (error) {
@@ -336,7 +370,7 @@ app.get('/api/auth/me', async (req, res) => {
     return res.status(401).json({ error: 'No active session' });
   }
 
-  const sessionUser = sessionStore.get(token);
+  const sessionUser = readSessionToken(token);
   if (!sessionUser) {
     return res.status(401).json({ error: 'Session invalid or expired' });
   }
@@ -357,7 +391,6 @@ app.get('/api/auth/me', async (req, res) => {
   }
 
   if (!dbUser || (dbUser.status !== 'active' && dbUser.status !== 'approved')) {
-    sessionStore.delete(token);
     return res.status(403).json({ error: 'User is suspended or deleted' });
   }
 
@@ -365,11 +398,8 @@ app.get('/api/auth/me', async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  if (token) {
-    sessionStore.delete(token);
-  }
+  // Tokens are stateless: the browser discards its copy, and the signature
+  // simply stops being presented. No server-side state to clear.
   res.json({ success: true });
 });
 
@@ -392,7 +422,7 @@ function supabaseApiKey(): string {
   );
 }
 
-// Liveness probe for the hosting platform (Render/Railway/Fly health checks).
+// Liveness probe used by Vercel and local smoke tests.
 // Deliberately does not touch Supabase or Python, so a slow database never
 // marks the container unhealthy.
 app.get('/api/health', (_req, res) => {
@@ -557,15 +587,14 @@ app.post('/api/auth/supabase', async (req, res) => {
       return res.status(403).json({ error: 'Your account has been suspended by an administrator.' });
     }
 
-    const sessionToken = randomBytes(32).toString('hex');
-    const sessionUser = {
+    const sessionUser: SessionUser = {
       id: user.id,
       full_name: user.full_name,
       username: user.username,
       role: user.role,
       status: user.status,
     };
-    sessionStore.set(sessionToken, sessionUser);
+    const sessionToken = createSessionToken(sessionUser);
 
     const loginCount = await bumpLoginCount(db, user.id);
 
@@ -1983,8 +2012,29 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
   }
 });
 
-// DATASET MANAGEMENT CRUD — local-file only, no database upload
-const upload = multer({ dest: path.resolve(process.cwd(), 'train') });
+// ==========================================
+// ML ADMIN ACTIONS — local filesystem only
+// ------------------------------------------
+// Vercel functions have a read-only filesystem (only /tmp is writable), so
+// uploads, retraining and model downloads are disabled there with an
+// actionable message. They keep working in `npm run dev` for demos.
+// ==========================================
+function hostedMlDisabled(res: any): boolean {
+  if (!process.env.VERCEL && !process.env.VERCEL_ENV) return false;
+  res.status(501).json({
+    error:
+      'Dataset upload, retraining and model downloads are available only when running locally. ' +
+      'The hosted demo uses the bundled pre-trained model.',
+    error_bm:
+      'Muat naik dataset, latihan semula dan muat turun model hanya tersedia secara tempatan. ' +
+      'Versi hosting menggunakan model terlatih yang disertakan.',
+  });
+  return true;
+}
+
+const upload = process.env.VERCEL || process.env.VERCEL_ENV
+  ? multer({ storage: multer.memoryStorage() })
+  : multer({ dest: path.resolve(process.cwd(), 'train') });
 const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
 
 // Multi-year training datasets: train/ets_YYYY.csv (2020-2026)
@@ -2018,6 +2068,7 @@ app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
 
 app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     if (!req.file) return res.status(400).json({ error: 'No CSV file uploaded.' });
     const tempPath = req.file.path;
@@ -2103,6 +2154,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
 
 app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     const trainDir = path.resolve(process.cwd(), 'train');
     const historicalDir = path.resolve(process.cwd(), 'historical');
@@ -2153,6 +2205,7 @@ app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
 
 app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
   const { files } = getTrainingDatasets();
   if (files.length === 0) return res.status(400).json({ error: 'No training dataset found. Add ets_YYYY.csv files to the train/ folder.' });
@@ -2178,6 +2231,7 @@ app.get('/api/admin/model/status', authenticateToken, async (req: any, res) => {
 
 app.post('/api/admin/model/reset', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     const updatedMetrics = resetModel();
     res.json({ success: true, metrics: updatedMetrics });
@@ -2189,6 +2243,7 @@ app.post('/api/admin/model/reset', authenticateToken, async (req: any, res) => {
 
 app.get('/api/admin/model/download', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     const metrics = getModelMetrics();
     if (!metrics.totalRecords || metrics.totalRecords === 0) {
@@ -2207,6 +2262,7 @@ app.get('/api/admin/model/download', authenticateToken, async (req: any, res) =>
 
 app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     const modelPath = path.resolve(process.cwd(), 'ml', 'model.pkl');
     if (!fs.existsSync(modelPath)) {
@@ -2222,6 +2278,7 @@ app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res
 // PER-DATE DEMAND FORECAST — rewritten on every training run by ml/train.py
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
   try {
     if (!fs.existsSync(PREDICTIONS_CSV_PATH)) {
       return res.status(404).json({ error: 'No per-date prediction file yet. Run training first.' });
@@ -2342,7 +2399,7 @@ app.post('/api/ai/assistant', async (req, res) => {
 
     const systemPrompt = 'You are a helpful assistant for the ETS Rider Predict System public transport system (Malaysia ETS trains).\nYou help users find destinations, nearby stations, and routes.\nFACTUAL DATA (use only this; do not invent stations, routes, distances, or times):\nStations: ' + stationNames + '\nDestinations on file: ' + (destNames || 'none') + '\nRules:\n- If a station/destination is not in the data, say it is unavailable; do not invent.\n- Ask a follow-up question when origin or destination is missing.\n- Keep answers concise and clear.\n- Never claim a prediction is guaranteed.';
 
-    const geminiRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+    const geminiRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2364,24 +2421,86 @@ app.post('/api/ai/assistant', async (req, res) => {
 });
 
 // ==========================================
-// NEARBY ATTRACTIONS (per station: curated Destinations + AI-generated)
+// NEARBY ATTRACTIONS (per station: curated Destinations + Gemini suggestions)
+// ------------------------------------------
+// AI rows are cached in the existing Destinations table (source = 'ai'), so
+// serverless functions never write to disk and no new table is introduced.
+// Run supabase_migration_attractions.sql once to add the cache columns.
 // ==========================================
-const ATTRACTIONS_CACHE_PATH = path.resolve(process.cwd(), 'attractions_cache.json');
+const ATTRACTIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-function readAttractionsCache(): Record<string, any> {
+const CATEGORY_MAP: Record<string, { label: string; en: string; bm: string }> = {
+  all: { label: '', en: 'All', bm: 'Semua' },
+  food: { label: 'Food', en: 'Food', bm: 'Makanan' },
+  nature: { label: 'Nature', en: 'Nature', bm: 'Alam' },
+  view: { label: 'Scenic view', en: 'Scenic view', bm: 'Pemandangan' },
+  historical: { label: 'Historical', en: 'Historical', bm: 'Sejarah' },
+  culture: { label: 'Culture', en: 'Culture', bm: 'Budaya' },
+  shopping: { label: 'Shopping', en: 'Shopping', bm: 'Beli-belah' },
+};
+
+let attractionsSchemaReady: boolean | null = null;
+
+async function hasAttractionsSchema(db: any): Promise<boolean> {
+  if (attractionsSchemaReady !== null) return attractionsSchemaReady;
   try {
-    if (fs.existsSync(ATTRACTIONS_CACHE_PATH)) {
-      return JSON.parse(fs.readFileSync(ATTRACTIONS_CACHE_PATH, 'utf8'));
-    }
-  } catch { /* corrupted cache is rebuilt */ }
-  return {};
+    await db.get('SELECT distance_km, source, generated_at FROM Destinations LIMIT 1');
+    attractionsSchemaReady = true;
+  } catch {
+    attractionsSchemaReady = false;
+  }
+  return attractionsSchemaReady;
 }
 
-function writeAttractionsCache(cache: Record<string, any>) {
+function normaliseCategory(value: unknown): keyof typeof CATEGORY_MAP {
+  const key = String(value || 'all').toLowerCase();
+  return key in CATEGORY_MAP ? key : 'all';
+}
+
+async function generateAttractions(station: any, apiKey: string): Promise<any[] | null> {
+  const prompt =
+    `List up to 12 real, well-known tourist attractions or points of interest near the "${station.name}" ` +
+    `train station in ${station.state}, Malaysia. Aim for at least one item in each of these categories ` +
+    `where relevant: Food, Nature, Scenic view, Historical, Culture, Shopping.\n` +
+    `Respond with ONLY a JSON array (no markdown, no commentary). ` +
+    `Each item: {"name": string, "category": string (exactly one of Food, Nature, Scenic view, Historical, ` +
+    `Culture, Shopping, Other), "distance_km": number (approximate straight-line distance from the station), ` +
+    `"description": string (max 20 words)}. Sort by distance_km ascending.`;
   try {
-    fs.writeFileSync(ATTRACTIONS_CACHE_PATH, JSON.stringify(cache, null, 2));
-  } catch (e) {
-    console.error('Attractions cache write failed:', e);
+    const geminiRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=` +
+        encodeURIComponent(apiKey),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+      }
+    );
+    if (!geminiRes.ok) {
+      console.error('Attractions Gemini error:', await geminiRes.text());
+      return null;
+    }
+    const data = await geminiRes.json();
+    const text: string = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(text.replace(/```json|```/gi, '').trim());
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((a: any) => a && typeof a.name === 'string')
+      .slice(0, 12)
+      .map((a: any) => ({
+        name: String(a.name).slice(0, 120),
+        category: String(a.category || 'Other').slice(0, 30),
+        distanceKm:
+          typeof a.distance_km === 'number' && isFinite(a.distance_km)
+            ? Math.round(a.distance_km * 10) / 10
+            : null,
+        description: String(a.description || '').slice(0, 220),
+      }))
+      .sort((a: any, b: any) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  } catch (error) {
+    console.error('Attractions generation failed:', error);
+    return null;
   }
 }
 
@@ -2390,94 +2509,114 @@ app.get('/api/stations/:id/attractions', authenticateToken, async (req: any, res
     const stationId = parseInt(req.params.id, 10);
     if (!Number.isFinite(stationId)) return res.status(400).json({ error: 'Invalid station id.' });
 
+    const category = normaliseCategory(req.query.category);
+    const wanted = CATEGORY_MAP[category].label;
+
     const db = await getDB();
     const station = await db.get('SELECT id, name, state FROM Stations WHERE id = ?', [stationId]);
     if (!station) return res.status(404).json({ error: 'Station not found.' });
 
-    // Curated destinations on file for this station (table may not exist yet).
-    let curated: any[] = [];
-    try {
-      curated = await db.all(
-        'SELECT id, name, category, notes FROM Destinations WHERE nearest_station_id = ? ORDER BY name ASC',
-        [stationId]
-      );
-    } catch { curated = []; }
-
-    const cache = readAttractionsCache();
-    const cacheKey = String(stationId);
-    let aiItems: any[] | null = cache[cacheKey]?.attractions || null;
-    const refresh = req.query.refresh === '1' && req.user.role === 'admin';
+    const schemaReady = await hasAttractionsSchema(db);
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
+    const refresh = req.query.refresh === '1' && req.user.role === 'admin';
 
-    if ((!aiItems || refresh) && apiKey) {
-      const prompt =
-        `List up to 8 real, well-known tourist attractions or points of interest near the "${station.name}" ` +
-        `train station in ${station.state}, Malaysia.\nRespond with ONLY a JSON array (no markdown, no commentary). ` +
-        `Each item: {"name": string, "category": string (one of Nature, Heritage, Food, Shopping, Culture, ` +
-        `Theme Park, Beach, Landmark, Museum, Other), "distance_km": number (approximate straight-line distance ` +
-        `from the station), "description": string (max 20 words)}. Sort by distance_km ascending.`;
-      try {
-        const geminiRes = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
-          }
+    let curatedRows: any[] = [];
+    let aiRows: any[] = [];
+    try {
+      if (schemaReady) {
+        curatedRows = await db.all(
+          "SELECT name, category, notes, distance_km FROM Destinations WHERE nearest_station_id = ? AND COALESCE(source, 'curated') = 'curated' ORDER BY name ASC",
+          [stationId]
         );
-        if (geminiRes.ok) {
-          const data = await geminiRes.json();
-          const text: string = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          const parsed = JSON.parse(text.replace(/```json|```/gi, '').trim());
-          if (Array.isArray(parsed)) {
-            aiItems = parsed
-              .filter((a: any) => a && typeof a.name === 'string')
-              .slice(0, 8)
-              .map((a: any) => ({
-                name: String(a.name).slice(0, 120),
-                category: String(a.category || 'Other').slice(0, 30),
-                distanceKm:
-                  typeof a.distance_km === 'number' && isFinite(a.distance_km)
-                    ? Math.round(a.distance_km * 10) / 10
-                    : null,
-                description: String(a.description || '').slice(0, 220),
-              }))
-              .sort((a: any, b: any) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-            cache[cacheKey] = { generatedAt: new Date().toISOString(), attractions: aiItems };
-            writeAttractionsCache(cache);
+        aiRows = await db.all(
+          "SELECT name, category, notes, distance_km, generated_at FROM Destinations WHERE nearest_station_id = ? AND source = 'ai' ORDER BY distance_km ASC",
+          [stationId]
+        );
+      } else {
+        curatedRows = await db.all(
+          'SELECT name, category, notes FROM Destinations WHERE nearest_station_id = ? ORDER BY name ASC',
+          [stationId]
+        );
+      }
+    } catch (error) {
+      console.warn('Attractions read failed:', (error as any)?.message);
+    }
+
+    const newest = aiRows.reduce<string | null>((acc, row) => {
+      const value = row.generated_at ? String(row.generated_at) : null;
+      if (!value) return acc;
+      return !acc || value > acc ? value : acc;
+    }, null);
+    let generatedAt = newest;
+    const isFresh =
+      Boolean(newest) && Date.now() - new Date(newest as string).getTime() < ATTRACTIONS_TTL_MS;
+
+    if ((!isFresh || refresh) && apiKey) {
+      const generated = await generateAttractions(station, apiKey);
+      if (generated && generated.length > 0) {
+        aiRows = generated.map((item: any) => ({ ...item, notes: item.description }));
+        generatedAt = new Date().toISOString();
+        if (schemaReady) {
+          try {
+            await db.run("DELETE FROM Destinations WHERE nearest_station_id = ? AND source = 'ai'", [stationId]);
+            for (const item of generated) {
+              await db.run(
+                `INSERT INTO Destinations (name, category, nearest_station_id, notes, distance_km, source, generated_at)
+                 VALUES (?, ?, ?, ?, ?, 'ai', ?)`,
+                [item.name, item.category, stationId, item.description, item.distanceKm, generatedAt]
+              );
+            }
+          } catch (error) {
+            console.warn('Attractions cache write failed:', (error as any)?.message);
           }
-        } else {
-          console.error('Attractions Gemini error:', await geminiRes.text());
         }
-      } catch (e) {
-        console.error('Attractions generation failed:', e);
       }
     }
 
-    const curatedItems = curated.map((d: any) => ({
+    const curatedItems = curatedRows.map((d: any) => ({
       name: d.name,
       category: d.category || 'Other',
-      distanceKm: null as number | null,
+      distanceKm: d.distance_km != null ? Number(d.distance_km) : null,
       description: d.notes || '',
       source: 'curated' as const,
     }));
-    const seen = new Set(curatedItems.map((c) => c.name.toLowerCase()));
-    const attractions = [
-      ...curatedItems,
-      ...(aiItems || [])
-        .filter((a) => !seen.has(a.name.toLowerCase()))
-        .map((a) => ({ ...a, source: 'ai' as const })),
-    ];
+    const aiItems = aiRows.map((a: any) => ({
+      name: a.name,
+      category: a.category || 'Other',
+      distanceKm:
+        a.distance_km != null
+          ? Number(a.distance_km)
+          : a.distanceKm != null
+            ? Number(a.distanceKm)
+            : null,
+      description: a.notes || a.description || '',
+      source: 'ai' as const,
+    }));
+
+    const seen = new Set<string>();
+    const attractions = [...curatedItems, ...aiItems]
+      .filter((item) => !wanted || String(item.category).toLowerCase() === wanted.toLowerCase())
+      .filter((item) => {
+        const key = item.name.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
 
     res.json({
       station: { id: station.id, name: station.name, state: station.state },
+      category,
       attractions,
       aiConfigured: Boolean(apiKey),
-      generatedAt: cache[cacheKey]?.generatedAt || null,
+      generatedAt,
     });
   } catch (error) {
     console.error('Attractions error:', error);
-    res.status(500).json({ error: 'Failed to load nearby attractions.' });
+    res.status(500).json({
+      error: 'Failed to load nearby attractions.',
+      error_bm: 'Gagal memuatkan tarikan berdekatan.',
+    });
   }
 });
 
@@ -2486,6 +2625,8 @@ async function startServer() {
   await getDB();
 
   if (process.env.NODE_ENV !== 'production') {
+    // Loaded lazily so the Vercel function bundle does not carry Vite.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -2504,7 +2645,11 @@ async function startServer() {
   });
 }
 
-startServer();
+// api/[...path].ts imports this app and wraps it with serverless-http. In that
+// environment we must not open a port or attach a Vite/static file server.
+export { app };
+export default app;
+if (!process.env.VERCEL && !process.env.VERCEL_ENV) startServer();
 
 
 

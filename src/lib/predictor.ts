@@ -142,20 +142,42 @@ export async function predictRidership(
   const isHolidayRecord = await db.get('SELECT id FROM Holidays WHERE date = ?', [dateStr]);
   const isHolidayFlag = isHolidayRecord ? 1 : 0;
 
-  // 2. Invoke Python Inference Script
+  // 2. Run inference. Vercel functions cannot spawn a child process, so there
+  //    the model lives in the Python function at /api/predict. Local dev still
+  //    calls ml/predict.py directly.
   let prediction = 150; // Fallback
   let std = 0;
   try {
-    const scriptPath = path.resolve(process.cwd(), 'ml', 'predict.py');
-    const command = `python "${scriptPath}" "${origin}" "${destination}" "${dateStr}" "${timeStr}" ${isHolidayFlag}`;
-    const { stdout } = await execAsync(command);
-    
-    // Attempt to parse standard output from Python
-    const result = JSON.parse(stdout.trim());
-    if (result.predictedRidership) {
+    let result: any;
+    if (process.env.VERCEL || process.env.VERCEL_ENV) {
+      const host = process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : '';
+      const res = await fetch(`${host}/api/predict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin,
+          destination,
+          date: dateStr,
+          time: timeStr,
+          isHoliday: isHolidayFlag,
+        }),
+      });
+      if (!res.ok) throw new Error(`Predictor returned ${res.status}`);
+      result = await res.json();
+    } else {
+      const scriptPath = path.resolve(process.cwd(), 'ml', 'predict.py');
+      const command = `python "${scriptPath}" "${origin}" "${destination}" "${dateStr}" "${timeStr}" ${isHolidayFlag}`;
+      const { stdout } = await execAsync(command);
+      result = JSON.parse(stdout.trim());
+    }
+    if (result && typeof result.predictedRidership === 'number') {
       prediction = result.predictedRidership;
     }
-    if (typeof result.std === 'number') {
+    if (result && typeof result.std === 'number') {
       std = result.std;
     }
   } catch (error) {
