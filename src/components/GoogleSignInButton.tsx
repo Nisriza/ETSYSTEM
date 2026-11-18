@@ -55,7 +55,7 @@ export default function GoogleSignInButton({
   label,
   redirectPath = '/',
   loadingLabel = 'Redirecting to Google...',
-  unavailableMessage = 'Google sign-in needs the API server, which this deployment cannot reach yet. Deploy the API, set VITE_API_BASE_URL on Vercel, then redeploy.',
+  unavailableMessage = 'Google sign-in is unavailable because the API function has no Supabase credentials. Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel → Environment Variables, then redeploy.',
   disabled = false,
   onError,
 }: GoogleSignInButtonProps) {

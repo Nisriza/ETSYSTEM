@@ -79,18 +79,20 @@ Open <http://localhost:3000>. The API and the SPA share port 3000 in development
 
 ## Environment variables
 
-All values live in `.env.local` (git-ignored). `.env.local` overrides `.env`; real process environment variables override both, which is how Render/Railway/Vercel inject configuration.
+All values live in `.env.local` for local development (git-ignored). `.env.local` overrides `.env`; on Vercel the same names are set in **Settings → Environment Variables**.
 
-### Server (Express / API host)
+### Server (Express API function + Python predictor function)
 
 | Variable | Required | Purpose |
 |---|---|---|
 | `SUPABASE_URL` | ✅ | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Server-only key used by the SQL adapter. **Never** expose it to the browser |
 | `SUPABASE_ANON_KEY` | optional | Used to verify Supabase access tokens in the Google auth bridge (service role also works) |
-| `CORS_ORIGINS` | production | Comma-separated browser origins allowed to call the API, e.g. `https://etsystem-zeta.vercel.app,http://localhost:3000` |
-| `GEMINI_API_KEY` | optional | Enables the AI assistant |
-| `PORT` | optional | Injected by Render/Railway; defaults to `3000` |
+| `GEMINI_API_KEY` | optional | Enables the AI assistant and nearby-attraction categories (`gemini-3.5-flash-lite`) |
+| `SESSION_SECRET` | optional | Signs session tokens; use a stable value so sessions survive deploys. Falls back to `SUPABASE_SERVICE_ROLE_KEY` |
+| `PORT` | local only | Local dev port; defaults to `3000` |
+
+No `CORS_ORIGINS` is needed: the SPA and API share one Vercel origin.
 
 ### Client (baked into the bundle at build time)
 
@@ -98,7 +100,8 @@ All values live in `.env.local` (git-ignored). `.env.local` overrides `.env`; re
 |---|---|---|
 | `VITE_SUPABASE_URL` | for Google login | Public Supabase URL |
 | `VITE_SUPABASE_ANON_KEY` | for Google login | Public anon key (safe to ship) |
-| `VITE_API_BASE_URL` | production only | Origin of the separate API host. Leave empty locally |
+
+There is no `VITE_API_BASE_URL`: all `/api/...` calls are same-origin on Vercel.
 
 > ⚠️ Anything prefixed `VITE_` is public. Never put the service-role key in a `VITE_` variable.
 
@@ -137,10 +140,10 @@ Nothing else in the app changed: every protected route still uses the existing `
 2. **Authentication → URL Configuration**:
    - Site URL: `https://etsystem-zeta.vercel.app`
    - Redirect URLs: `http://localhost:3000`, `http://localhost:3000/bm`, `https://etsystem-zeta.vercel.app`, `https://etsystem-zeta.vercel.app/bm`
-3. `supabase_schema.sql` already contains every column the Google bridge needs (`email`, `supabase_uid`, `auth_provider`, `avatar_url`) and the tutorial columns (`login_count`, `tutorial_completed`). No migrations to run.
-4. Copy **Project URL** and the **anon** key into `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` on Vercel and/or `SUPABASE_URL` / `SUPABASE_ANON_KEY` on the API host; copy the **service_role** key into `SUPABASE_SERVICE_ROLE_KEY` on the API host only.
+3. `supabase_schema.sql` already contains every column the Google bridge needs (`email`, `supabase_uid`, `auth_provider`, `avatar_url`) and the tutorial columns (`login_count`, `tutorial_completed`). Also run `supabase_migration_attractions.sql` once — it only adds cache columns to the existing `Destinations` table.
+4. Copy **Project URL** and the **anon** key into `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and `SUPABASE_ANON_KEY` on Vercel; copy the **service_role** key into `SUPABASE_SERVICE_ROLE_KEY` only (never into a `VITE_` variable).
 
-The button is rendered on **both** login screens (`/` and `/bm`). If the `VITE_` values were not present when Vercel built the SPA, the browser asks the API host for the public URL/anon key via `GET /api/auth/config`, so Google sign-in still works instead of disappearing from one build. Only the anon key is ever returned — never the service-role key.
+The button is rendered on **both** login screens (`/` and `/bm`). If the `VITE_` values were not present when Vercel built the SPA, the browser asks `GET /api/auth/config` for the public URL/anon key, so Google sign-in still works instead of disappearing from one build. Only the anon key is ever returned — never the service-role key.
 
 **When users report Google sign-in failures:** the login screen now translates raw Google/Supabase errors into a friendly, localised explanation with a fix hint (`src/lib/googleErrors.ts`). The raw error is always in the browser console. The four real-world causes, in order of likelihood:
 
@@ -212,11 +215,11 @@ Endpoints:
 
 ## Nearby attractions (per station)
 
-- **UI:** the passenger Search sidebar has a **Nearby Attractions** card (EN: *Nearby Attractions* / BM: *Tarikan Berdekatan*). Click a station chip → the list appears below, **sorted by approximate distance**.
-- **API:** `GET /api/stations/:id/attractions` (any signed-in user, guests included). Response merges:
+- **UI:** the passenger Search sidebar has a **Nearby Attractions** card (EN: *Nearby Attractions* / BM: *Tarikan Berdekatan*). Click a station chip, then a category chip (All, Food, Nature, Scenic view, Historical, Culture, Shopping) → the list appears below, **sorted by approximate distance** with a `X km` badge on each item.
+- **API:** `GET /api/stations/:id/attractions?category=food` (any signed-in user, guests included). Response merges:
   1. curated rows from the `Destinations` table (`nearest_station_id`), marked **On file**, and
-  2. AI-generated suggestions from Gemini (`name, category, distance_km, description`, max 8), cached per station in `attractions_cache.json` so repeat clicks are instant. Admins can force a refresh with `?refresh=1`.
-- **Requires** `GEMINI_API_KEY` on the API host (free key: [Google AI Studio](https://aistudio.google.com/apikey)). Without a key the card shows curated rows only, or a friendly "not configured" note — nothing breaks.
+  2. AI-generated suggestions from Gemini (`name, category, distance_km, description`, max 12), cached in the same `Destinations` table (`source = 'ai'`) with a 7-day TTL so serverless functions never write to disk. Admins can force a refresh with `?refresh=1`.
+- **Requires** `GEMINI_API_KEY` in Vercel environment variables (free key: [Google AI Studio](https://aistudio.google.com/apikey)) and `supabase_migration_attractions.sql` to have been run. Without a key the card shows curated rows only, or a friendly "not configured" note — nothing breaks.
 
 ---
 
@@ -239,52 +242,58 @@ date,actual_ridership,predicted_ridership,error,demand_level
 
 ## Deployment
 
-The app has two pieces, because the API spawns Python (`ml/predict.py`), retrains models (`ml/train.py`) and keeps `ml/model.pkl` (~143 MB) plus `train/` / `historical/` CSVs on disk. Vercel/Netlify serverless functions cannot do that.
+Vercel is the only deployment target. One project serves three things:
 
-| Piece | Host | Serves |
+| Piece | Vercel path | Serves |
 |---|---|---|
-| SPA | Vercel | `dist/` only — its rewrites deliberately exclude `/api` |
-| API | Render / Railway / Fly (Docker) | Express routes, Python inference, retraining, Google bridge |
+| SPA | `dist/` (static) | Built React app, including `/` and `/bm` |
+| API function | `api/[...path].ts` | The same Express app used by `npm run dev`, wrapped with `serverless-http` |
+| Predictor function | `api/predict.py` | Python model inference using the bundled `ml/model.pkl` |
 
-> **The Vercel site by itself cannot sign anyone in** — password or Google. Every `/api/...` request on the Vercel domain returns a plain 404 until `VITE_API_BASE_URL` points at a running API host.
+The SPA and API share one origin, so there is no `VITE_API_BASE_URL`, no CORS configuration and no separate API host. `/api/...` calls just work.
 
-### 1. API host — Render (one click)
+### 1. Environment variables (Vercel → Settings → Environment Variables)
 
-`render.yaml` and `Dockerfile` are ready for this repo. The Dockerfile installs Node 20 plus Python 3 with the pinned ML dependencies from `ml/requirements.txt`, because `src/lib/predictor.ts` shells out to `python`.
-
-1. Push the repo to GitHub (already `Nisriza/ETSYSTEM`).
-2. Render Dashboard → **New +** → **Blueprint** → pick this repo → **Apply**. This creates the web service, the `/api/health` probe and the environment-variable slots.
-3. Fill in the values it prompts for:
-   - `SUPABASE_URL` — `https://<project-ref>.supabase.co`
-   - `SUPABASE_SERVICE_ROLE_KEY` — Supabase → Settings → API → `service_role`
-   - `SUPABASE_ANON_KEY` — Supabase → Settings → API → `anon public`
-   - `GEMINI_API_KEY` is optional; add it later under **Environment** to enable live AI attraction suggestions.
-4. When the deploy is live, confirm:
-   ```text
-   GET https://<service>.onrender.com/api/health        -> {"ok":true,...}
-   GET https://<service>.onrender.com/api/auth/config   -> googleSignIn.enabled = true
-   ```
-5. Copy the service URL — the SPA needs it in step 2.
-
-Already on Railway or Fly? Deploy the same `Dockerfile`, set the same variables plus `CORS_ORIGINS`, and expose the injected `PORT`.
-
-Free-plan notes: the Render service sleeps after ~15 minutes idle (the next request takes ~30–60 s), and the container filesystem is ephemeral — uploaded CSVs and retrained `ml/*.pkl` reset on redeploy/restart. The committed `train/` CSVs and `ml/model.pkl` come back with every deploy. Attach a Render disk (paid) if uploads must survive.
-
-### 2. Frontend — Vercel
-
-`vercel.json` builds only the SPA (`npx vite build` → `dist`) and rewrites unknown paths to `index.html` (excluding `/api`). Cache headers keep hashed assets immutable while `sw.js` / `index.html` stay revalidated.
-
-Set in **Project → Settings → Environment Variables** (Production, and Preview if used):
+Set these for Production (and Preview if you use it):
 
 ```text
-VITE_API_BASE_URL=https://<service>.onrender.com
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>
+SUPABASE_ANON_KEY=<anon public key>
+GEMINI_API_KEY=<your Gemini API key>
+SESSION_SECRET=<a long random string>
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<anon public key>
 ```
 
-Then **Redeploy with a rebuild** — Vite bakes `VITE_*` values into the bundle at build time, so changing them without rebuilding changes nothing. The two `VITE_SUPABASE_*` values are optional (the SPA can read them from `GET /api/auth/config`), but setting them removes one network round-trip. Google OAuth returns to the language the user started from (`/` or `/bm`), so both URLs must be allowlisted in Supabase.
+- `GEMINI_API_KEY` enables the AI assistant and the category-based nearby attractions. The code uses `gemini-3.5-flash-lite`.
+- `SESSION_SECRET` signs the stateless session tokens (needed because Vercel can run each request in a different instance). Use the same stable value on every deploy. If omitted, `SUPABASE_SERVICE_ROLE_KEY` is used.
+- The `VITE_SUPABASE_*` pair is optional — the SPA falls back to `GET /api/auth/config` — but setting it saves a round-trip.
+- Do **not** set `VITE_API_BASE_URL` or `CORS_ORIGINS`.
 
-If the Vercel project belongs to a team you cannot open (the dashboard shows **You Need Access**), you do not need the dashboard: pushing to `main` still rebuilds the site. In that case edit the committed fallback in `src/lib/api.ts` — `PRODUCTION_API_FALLBACK` — to your API URL and push. The public site (`https://etsystem-zeta.vercel.app`) keeps working; only the internal `*.vercel.app` deployment URL is protected.
+Vite bakes `VITE_*` values into the bundle at build time, so **redeploy with a rebuild** after changing them.
+
+### 2. Supabase setup
+
+1. Run `supabase_schema.sql` once in the Supabase SQL Editor.
+2. Run `supabase_migration_attractions.sql` once. It only extends the existing `Destinations` table (cache columns for AI rows) — no new table.
+3. Supabase → Auth → URL Configuration: Site URL `https://etsystem-zeta.vercel.app`; add both `https://etsystem-zeta.vercel.app` and `https://etsystem-zeta.vercel.app/bm` to Redirect URLs.
+4. Google Cloud Console → Credentials → OAuth client: add `https://<project-ref>.supabase.co/auth/v1/callback` to Authorized redirect URIs. If the consent screen is in testing mode, add the tester's Google account or publish the app.
+
+### 3. Build & verify
+
+Pushing to `main` rebuilds automatically. `vercel.json` runs `npx vite build` → `dist/`, builds both `/api` functions, and rewrites unknown non-API paths to `index.html` with cache-friendly headers.
+
+After deploying, check:
+
+```text
+GET  /api/health                                        -> {"ok":true,...}
+GET  /api/auth/config                                   -> googleSignIn.enabled = true
+POST /api/auth/guest                                    -> { token, user }
+GET  /api/stations/1/attractions?category=food          (with Bearer token)
+```
+
+**Hosted limitations:** Vercel functions have a read-only filesystem, so dataset upload, retrain, model reset and model downloads return `501` with a bilingual message. They still work locally via `npm run dev`. AI attraction results are cached in Supabase for 7 days, and `ml/model.pkl` is bundled with the Python function.
 
 ---
 
@@ -308,7 +317,7 @@ server.ts                     Express API: auth, holidays, predictions, admin, A
 src/
   App.tsx                     Boot, session restore, Google bridge, routing by role
   components/                 Login/Passenger/Operator/Admin views (EN + BM), PWA + AI widgets
-  lib/api.ts                  apiUrl()/apiFetch() — routes calls to VITE_API_BASE_URL
+  lib/api.ts                  apiUrl()/apiFetch() — same-origin /api/... calls
   lib/supabaseClient.ts       Browser Supabase client + Google sign-in helpers
   lib/supabaseAuth.ts         Exchanges the Supabase session for an app token
   lib/pwa.ts                  Install status + foreign service-worker cleanup
@@ -316,15 +325,14 @@ src/
   lib/tutorial.ts             Localised tutorial steps (EN/BM) per role
   lib/predictor.ts            Model metrics, training orchestration, Python invocation
   db/sqlite.ts                Supabase SQL adapter (exec_sql RPC)
-ml/                           train.py / predict.py / model artefacts
-  requirements.txt            Pinned Python deps installed by the Dockerfile
-Dockerfile                    Node 20 + Python 3 image for the API host
-render.yaml                   Render Blueprint (one-click API deploy)
-.dockerignore                 Keeps node_modules/dist/.env out of the image
+api/                          Vercel functions: [...path].ts (Express), predict.py, requirements.txt
+ml/                           train.py / predict.py / model artefacts (bundled with predict.py)
+  requirements.txt            Pinned Python deps (local ML scripts)
 public/icons/                 Generated PWA icons
-supabase_schema.sql           Fresh schema + seed data (the only SQL file to run)
+supabase_schema.sql           Fresh schema + seed data
+supabase_migration_attractions.sql  Adds the AI cache columns to Destinations
 vite.config.ts                Vite + VitePWA configuration
-vercel.json                   SPA hosting config for the Vercel frontend
+vercel.json                   Vercel build, function and SPA rewrite config
 ```
 
 ---
@@ -333,12 +341,12 @@ vercel.json                   SPA hosting config for the Vercel frontend
 
 | Symptom | Fix |
 |---|---|
-| `Supabase is not configured` | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` missing from `.env.local` |
-| **"Google sign-in is not configured / the server has no Supabase credentials"** | The SPA cannot reach an API host, so it has nowhere to get the public Supabase credentials or exchange the Google session. Deploy the API (README → Deployment, step 1), set `VITE_API_BASE_URL` on Vercel (step 2) and **redeploy with a rebuild**. Check `GET https://<api-host>/api/health` first |
-| **"Network error. Please try again."** on the deployed site (guest *and* normal login) | Same root cause: `VITE_API_BASE_URL` was empty at build time, so `/api/...` hits Vercel and returns a plain-text 404. Set it on Vercel and **redeploy with a rebuild** |
-| `GET/POST https://<vercel-app>/api/...` returns `404 text/plain` | Same cause: Vercel only hosts the SPA. Deploy the Express/Python API to Render/Railway/Fly and point `VITE_API_BASE_URL` at it |
-| Health check fails / deploy never goes live | `GET https://<api-host>/api/health` must return `{"ok":true,...}`. Check the Render build log for the Python install step and that `PORT` is not hard-coded anywhere |
-| Google button missing in production | Set `SUPABASE_URL` + `SUPABASE_ANON_KEY` on the API host, or `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on Vercel (then rebuild) |
+| `Supabase is not configured` | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` missing from `.env.local` or Vercel environment variables |
+| **"Google sign-in is not configured"** | The API function has no Supabase credentials. Set `SUPABASE_URL` + `SUPABASE_ANON_KEY` in Vercel → Environment Variables and **redeploy**. Check `GET /api/auth/config` → `googleSignIn.enabled` |
+| **"Network error. Please try again."** on the deployed site | The `/api/[...path].ts` function failed. Check the Vercel function logs and `GET /api/health`; make sure the API environment variables are set |
+| `GET/POST https://<vercel-app>/api/...` returns `404` | Confirm `api/[...path].ts` exists in the deployment and that `vercel.json`'s SPA rewrite still excludes `/api/` |
+| Health check fails / deploy never goes live | `GET /api/health` must return `{"ok":true,...}`. Check the Vercel build log and function runtime logs |
+| Google button missing in production | Set `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on Vercel (then rebuild), or ensure `GET /api/auth/config` returns them |
 | Google button appears only in one language / one page shows an old app | A stale PWA worker is serving an old cached `/` shell. Reload once (the new worker replaces itself), or clear site data. The versioned SW registration in `src/main.tsx` prevents it recurring |
 | `Database schema missing` on Google login | Run `supabase_schema.sql` in the new Supabase project |
 | Tutorial never opens automatically | Check `Users.login_count` is not `null`; `supabase_schema.sql` sets it to `0` for the seed accounts. Users can still open it from **Help** |
@@ -346,7 +354,8 @@ vercel.json                   SPA hosting config for the Vercel frontend
 | Install button shows instructions instead of a prompt | Expected on iOS/iPadOS/Safari and other non-Chromium browsers. Chromium on `https://`/`localhost` shows the native prompt when the app is installable |
 | Holidays list empty | Admin → Holidays → **Sync … Holidays**, or check that the `Holidays` table has rows |
 | `redirect_uri_mismatch` from Google | The Google client's redirect URI must be `https://<ref>.supabase.co/auth/v1/callback` |
-| Google sign-in returns to the app but shows "did not finish" | Supabase → Auth → URL Configuration must list `https://etsystem-zeta.vercel.app` and `/bm`; the API host needs `SUPABASE_URL` + `SUPABASE_ANON_KEY` for `POST /api/auth/supabase`. Check the browser console for the `[auth]` line and the API terminal for the real reason |
+| Google sign-in returns to the app but shows "did not finish" | Supabase → Auth → URL Configuration must list `https://etsystem-zeta.vercel.app` and `/bm`; the Vercel function needs `SUPABASE_URL` + `SUPABASE_ANON_KEY` for `POST /api/auth/supabase`. Check the browser console for the `[auth]` line and Vercel function logs for the real reason |
 | An old bundle keeps loading after a fix (PWA / hard refresh not enough) | Open the app with **`?reset=1`** (e.g. `http://localhost:3000/?reset=1`). It unregisters service workers, clears Cache Storage and reloads clean |
-| API calls fail only on the deployed site | `VITE_API_BASE_URL` wrong, or the API host's `CORS_ORIGINS` does not include the Vercel origin |
-| Predictions fall back to statistics | Python or `ml/model.pkl` unavailable on the API host |
+| Nearby attraction categories are empty | `GEMINI_API_KEY` missing, or `supabase_migration_attractions.sql` has not been run; check the API function logs |
+| Hosted admin retrain/upload returns `501` | Expected: those actions need a writable filesystem and are local-only. Use `npm run dev` for them |
+| Predictions fall back to statistics | `api/predict.py` failed or `ml/model.pkl` was not bundled; check the Python function logs |

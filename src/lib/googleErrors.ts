@@ -49,9 +49,9 @@ const COPY = {
 
     configTitle: 'Google sign-in is not configured',
     configMsg:
-      'This deployment cannot reach an API server yet, so it has no Supabase credentials to start Google sign-in.',
+      'The API function could not read its Supabase credentials, so Google sign-in cannot start.',
     configHint:
-      'Fix: deploy the Node + Python API (Render/Railway/Fly — see README → Deployment), then set VITE_API_BASE_URL on Vercel to that API URL and redeploy. Locally, set SUPABASE_URL and SUPABASE_ANON_KEY in .env.local.',
+      'Fix: set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel → Settings → Environment Variables, then redeploy. Locally, set them in .env.local.',
 
     serverTitle: 'Sign-in could not be completed',
     serverMsg: 'The server rejected the Google session after sign-in.',
@@ -104,9 +104,9 @@ const COPY = {
 
     configTitle: 'Log masuk Google belum dikonfigurasikan',
     configMsg:
-      'Deployment ini belum dapat menghubungi pelayan API, jadi ia tiada kredensial Supabase untuk memulakan log masuk Google.',
+      'Fungsi API tidak dapat membaca kredensial Supabase, jadi log masuk Google tidak boleh dimulakan.',
     configHint:
-      'Penyelesaian: deploy API Node + Python (Render/Railway/Fly — lihat README → Deployment), kemudian tetapkan VITE_API_BASE_URL di Vercel kepada URL API itu dan deploy semula. Secara tempatan, tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY dalam .env.local.',
+      'Penyelesaian: tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY dalam Vercel → Settings → Environment Variables, kemudian deploy semula. Secara tempatan, tetapkan kedua-duanya dalam .env.local.',
 
     serverTitle: 'Log masuk tidak dapat disempurnakan',
     serverMsg: 'Pelayan menolak sesi Google selepas log masuk.',

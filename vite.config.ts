@@ -4,12 +4,8 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// The API may live on a different host in production (Vercel frontend +
-// separate Node/Python API). Only same-origin API calls are cached offline.
-const apiBaseUrl = (process.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-const apiCachePattern = apiBaseUrl
-  ? new RegExp(`^${apiBaseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/`)
-  : null;
+// The API is same-origin on Vercel, so only /api/... traffic is cached offline.
+const apiCachePattern = /\/api\//;
 
 export default defineConfig(() => ({
   plugins: [
@@ -59,31 +55,18 @@ export default defineConfig(() => ({
         navigateFallback: '/index.html',
         // Never serve the SPA shell for API traffic.
         navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: apiCachePattern
-          ? [
-              {
-                urlPattern: apiCachePattern,
-                handler: 'NetworkFirst',
-                options: {
-                  cacheName: 'ets-api',
-                  networkTimeoutSeconds: 10,
-                  expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
-                  cacheableResponse: { statuses: [0, 200] },
-                },
-              },
-            ]
-          : [
-              {
-                urlPattern: /\/api\//,
-                handler: 'NetworkFirst',
-                options: {
-                  cacheName: 'ets-api',
-                  networkTimeoutSeconds: 10,
-                  expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
-                  cacheableResponse: { statuses: [0, 200] },
-                },
-              },
-            ],
+        runtimeCaching: [
+          {
+            urlPattern: apiCachePattern,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'ets-api',
+              networkTimeoutSeconds: 10,
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
       devOptions: {
         // Keeps the Install button testable with `npm run dev`.

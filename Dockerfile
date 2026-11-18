@@ -1,9 +1,8 @@
-# ETS Rider Predict System - Node API + Python ML runtime
+# LEGACY / OPTIONAL — NOT used by the Vercel-only deployment.
 #
-# Vercel hosts only the built SPA. This image runs the Express API, the
-# predictor (`child_process` -> ml/predict.py) and retraining (ml/train.py), so
-# it needs Node *and* Python. It works on Render, Railway, Fly.io and any other
-# Docker host.
+# The supported deployment is Vercel: api/[...path].ts runs the Express app and
+# api/predict.py runs the model. This image is kept only for a persistent
+# container where disk-backed retraining (ml/train.py) is needed.
 #
 #   docker build -t etsystem-api .
 #   docker run -p 10000:10000 --env-file .env etsystem-api

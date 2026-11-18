@@ -3,6 +3,16 @@
   "framework": "vite",
   "buildCommand": "npx vite build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/*.ts": {
+      "maxDuration": 30,
+      "excludeFiles": "{ml/**,train/**,historical/**,dist/**,public/**}"
+    },
+    "api/*.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{train/**,historical/**,dist/**,public/**,node_modules/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",

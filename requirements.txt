@@ -1,0 +1,7 @@
+# Root requirements.txt lets Vercel install the dependencies needed by the
+# file-based Python function in api/predict.py. No web framework is listed, so
+# Vite remains the detected framework and /api stays file-based functions.
+numpy==2.3.4
+pandas==2.3.3
+scikit-learn==1.7.2
+joblib==1.5.2

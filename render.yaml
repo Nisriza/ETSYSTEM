@@ -1,18 +1,12 @@
-# Render Blueprint for the ETS Rider Predict API.
+# LEGACY / OPTIONAL — NOT used by the Vercel-only deployment.
 #
-# Vercel only hosts the React SPA. The API spawns Python (ml/predict.py) and
-# retrains models (ml/train.py), so it must run on a persistent container host.
+# The supported deployment is Vercel: api/[...path].ts serves the Express app
+# and api/predict.py runs the model. There is no separate API host and no
+# VITE_API_BASE_URL.
 #
-#   1. Push this repository to GitHub.
-#   2. Render Dashboard -> New + -> Blueprint -> select the repo -> Apply.
-#   3. Fill in the three Supabase values prompt-for below.
-#   4. Copy the service URL (e.g. https://etsystem-api.onrender.com) into
-#      Vercel as VITE_API_BASE_URL, then redeploy the SPA.
-#
-# Free plan note: the service sleeps after ~15 minutes of inactivity (the first
-# request afterwards takes ~30-60 s) and its filesystem is ephemeral, so files
-# written to train/ or ml/ disappear on the next deploy/restart. The CSVs and
-# model committed in the repo come back with every deploy.
+# This blueprint remains only for someone who deliberately wants a persistent
+# container to run disk-backed ML retraining. It is not part of the normal
+# setup and does not need to be deployed.
 services:
   - type: web
     name: etsystem-api
