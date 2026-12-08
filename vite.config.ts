@@ -88,7 +88,7 @@ export default defineConfig(() => ({
       process.env.DISABLE_HMR === 'true'
         ? null
         : {
-            ignored: ['**/model.pkl', '**/model_cols.pkl', '**/model_metadata.json'],
+            ignored: ['**/model.pkl', '**/model.pkl.gz', '**/model_cols.pkl', '**/model_metadata.json'],
           },
   },
 }));

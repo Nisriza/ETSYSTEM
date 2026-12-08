@@ -10,35 +10,36 @@ import path from 'path';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
 
 function normalizeDate(dateStr: string): string {
   const s = dateStr.trim().replace(/^"|"$/g, '');
-  // Already DD/MM/YYYY → strip day leading zero
+  // Already DD/MM/YYYY â†’ strip day leading zero
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
     const [d, m, y] = s.split('/');
     if (parseInt(d) >= 1 && parseInt(d) <= 31 && parseInt(m) >= 1 && parseInt(m) <= 12) return `${parseInt(d)}/${m}/${y}`;
   }
-  // Already DD-MM-YYYY → convert to D/MM/YYYY
+  // Already DD-MM-YYYY â†’ convert to D/MM/YYYY
   if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
     const [d, m, y] = s.split('-');
     if (parseInt(d) >= 1 && parseInt(d) <= 31 && parseInt(m) >= 1 && parseInt(m) <= 12) return `${parseInt(d)}/${m}/${y}`;
   }
-  // YYYY-MM-DD (e.g. from <input type="date">) → D/MM/YYYY
+  // YYYY-MM-DD (e.g. from <input type="date">) â†’ D/MM/YYYY
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoMatch) {
     const [_, y, m, d] = isoMatch;
     return `${parseInt(d)}/${m}/${y}`;
   }
-  // D-M-YYYY → D/MM/YYYY
+  // D-M-YYYY â†’ D/MM/YYYY
   const dashMatch = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
   if (dashMatch) {
     const [_, d, m, y] = dashMatch;
     return `${parseInt(d)}/${m.padStart(2, '0')}/${y}`;
   }
-  // M/D/YYYY or D/M/YYYY → D/MM/YYYY
+  // M/D/YYYY or D/M/YYYY â†’ D/MM/YYYY
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
     const [_, a, b, y] = slashMatch;
@@ -776,8 +777,18 @@ app.put('/api/user/tutorial', authenticateToken, blockGuests, async (req: any, r
 app.get('/api/stations', async (req, res) => {
   try {
     const db = await getDB();
-    const stations = await db.all('SELECT * FROM Stations ORDER BY name ASC');
-    res.json(stations);
+    const stations = await db.all('SELECT * FROM Stations');
+    // `active` / `corridor_order` only exist after the ETS network migration;
+    // legacy rows without them are still treated as active.
+    const visible = stations
+      .filter((station: any) => station.active !== false)
+      .sort((a: any, b: any) => {
+        const orderA = Number(a.corridor_order);
+        const orderB = Number(b.corridor_order);
+        if (Number.isFinite(orderA) && Number.isFinite(orderB)) return orderA - orderB;
+        return String(a.name).localeCompare(String(b.name));
+      });
+    res.json(visible);
   } catch (error) {
     res.status(500).json({ error: 'Failed to load stations' });
   }
@@ -1342,7 +1353,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     let origin = 'Butterworth';
     let destination = 'KL Sentral';
 
-    // Guests have no saved trips — use the default popular route
+    // Guests have no saved trips â€” use the default popular route
     if (req.user.role !== 'guest') {
       const savedRoutes = await db.all(
         'SELECT origin, destination, COUNT(*) as qty FROM SavedTrips WHERE user_id = ? GROUP BY origin, destination ORDER BY qty DESC LIMIT 1',
@@ -1382,7 +1393,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
           }
         }
         
-        recommendationText = `High demand expected on holiday date (${h.name}). Consider booking earlier — recommended booking date: ${alternativeDate || 'a weekday prior'}.`;
+        recommendationText = `High demand expected on holiday date (${h.name}). Consider booking earlier â€” recommended booking date: ${alternativeDate || 'a weekday prior'}.`;
       } else {
         recommendationText = `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`;
       }
@@ -1424,14 +1435,14 @@ app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
     // If empty historical base, fallback to seed-based analytical simulations
     const hasData = histData.length > 0;
     const routesData = hasData ? histData.map(r => ({
-      name: `${r.origin} → ${r.destination}`,
+      name: `${r.origin} â†’ ${r.destination}`,
       ridership: r.total_ridership
     })) : [
-      { name: 'Butterworth → KL Sentral', ridership: 12400 + Math.floor(Math.random() * 3200) },
-      { name: 'Ipoh → KL Sentral', ridership: 8500 + Math.floor(Math.random() * 2100) },
-      { name: 'Padang Besar → KL Sentral', ridership: 6800 + Math.floor(Math.random() * 1800) },
-      { name: 'KL Sentral → Butterworth', ridership: 11200 + Math.floor(Math.random() * 2900) },
-      { name: 'Gemas → KL Sentral', ridership: 4100 + Math.floor(Math.random() * 1200) }
+      { name: 'Butterworth â†’ KL Sentral', ridership: 12400 + Math.floor(Math.random() * 3200) },
+      { name: 'Ipoh â†’ KL Sentral', ridership: 8500 + Math.floor(Math.random() * 2100) },
+      { name: 'Padang Besar â†’ KL Sentral', ridership: 6800 + Math.floor(Math.random() * 1800) },
+      { name: 'KL Sentral â†’ Butterworth', ridership: 11200 + Math.floor(Math.random() * 2900) },
+      { name: 'Gemas â†’ KL Sentral', ridership: 4100 + Math.floor(Math.random() * 1200) }
     ];
 
     // Peak demand hours analytics
@@ -1670,7 +1681,7 @@ app.get('/api/admin/system-usage', authenticateToken, async (req: any, res) => {
         LIMIT 10
       `);
     } catch (_) {
-      // Ridership table may not exist yet — use defaults
+      // Ridership table may not exist yet â€” use defaults
     }
 
     res.json({
@@ -2013,7 +2024,7 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 });
 
 // ==========================================
-// ML ADMIN ACTIONS — local filesystem only
+// ML ADMIN ACTIONS â€” local filesystem only
 // ------------------------------------------
 // Vercel functions have a read-only filesystem (only /tmp is writable), so
 // uploads, retraining and model downloads are disabled there with an
@@ -2061,7 +2072,7 @@ app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
     }
     const fileName = files.length === 1
       ? files[0]
-      : `${files.length} files (${files[0]} … ${files[files.length - 1]})`;
+      : `${files.length} files (${files[0]} â€¦ ${files[files.length - 1]})`;
     res.json({ exists: true, fileName, totalRows });
   } catch { res.status(500).json({ error: 'Failed to read dataset metadata.' }); }
 });
@@ -2264,18 +2275,30 @@ app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;
   try {
-    const modelPath = path.resolve(process.cwd(), 'ml', 'model.pkl');
-    if (!fs.existsSync(modelPath)) {
+    const mlDir = path.resolve(process.cwd(), 'ml');
+    const plainPath = path.join(mlDir, 'model.pkl');
+    const gzipPath = path.join(mlDir, 'model.pkl.gz');
+
+    if (fs.existsSync(plainPath)) {
+      return res.download(plainPath, 'ets_ridership_model.pkl');
+    }
+    if (!fs.existsSync(gzipPath)) {
       return res.status(404).json({ error: 'No trained model file (.pkl) found. Run training first.' });
     }
-    res.download(modelPath, 'ets_ridership_model.pkl');
+
+    // The committed model is gzip-compressed to stay under Vercel's upload
+    // limit. Inflate it so the browser still receives a normal .pkl file.
+    const pkl = gunzipSync(fs.readFileSync(gzipPath));
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="ets_ridership_model.pkl"');
+    return res.send(pkl);
   } catch (error: any) {
     console.error('Download model error:', error?.message || error);
     res.status(500).json({ error: 'Failed to download model.' });
   }
 });
 
-// PER-DATE DEMAND FORECAST — rewritten on every training run by ml/train.py
+// PER-DATE DEMAND FORECAST â€” rewritten on every training run by ml/train.py
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;
@@ -2319,7 +2342,7 @@ app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, re
 // 10. VITE DEVELOPMENT MIDDLEWARE & STATIC SERVING
 // ==========================================
 
-// TRANSLATION PROXY — uses LibreTranslate free API to auto-translate missing strings
+// TRANSLATION PROXY â€” uses LibreTranslate free API to auto-translate missing strings
 app.post('/api/translate', async (req, res) => {
   try {
     const { q, source = 'en', target = 'ms' } = req.body;
@@ -2336,12 +2359,12 @@ app.post('/api/translate', async (req, res) => {
     const data = await response.json();
     res.json({ translatedText: data.translatedText || q });
   } catch {
-    // Network error or API down — return original text
+    // Network error or API down â€” return original text
     res.json({ translatedText: req.body.q || '' });
   }
 });
 
-// BATCH TRANSLATE — translates multiple strings at once
+// BATCH TRANSLATE â€” translates multiple strings at once
 app.post('/api/translate/batch', async (req, res) => {
   try {
     const { texts, source = 'en', target = 'ms' } = req.body;
@@ -2432,13 +2455,51 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const CATEGORY_MAP: Record<string, { label: string; en: string; bm: string }> = {
   all: { label: '', en: 'All', bm: 'Semua' },
+  restaurant: { label: 'Restaurant', en: 'Restaurant', bm: 'Restoran' },
   food: { label: 'Food', en: 'Food', bm: 'Makanan' },
+  tourism: { label: 'Tourism', en: 'Tourism place', bm: 'Tempat pelancongan' },
   nature: { label: 'Nature', en: 'Nature', bm: 'Alam' },
   view: { label: 'Scenic view', en: 'Scenic view', bm: 'Pemandangan' },
+  night_market: { label: 'Night market', en: 'Night market', bm: 'Pasar malam' },
   historical: { label: 'Historical', en: 'Historical', bm: 'Sejarah' },
   culture: { label: 'Culture', en: 'Culture', bm: 'Budaya' },
   shopping: { label: 'Shopping', en: 'Shopping', bm: 'Beli-belah' },
+  other: { label: 'Other', en: 'Other', bm: 'Lain-lain' },
 };
+
+/**
+ * Recommendation groups intentionally match several legacy AI category labels,
+ * so a cache generated before the new categories existed still returns useful
+ * results instead of an empty list.
+ */
+const CATEGORY_MATCHERS: Record<string, string[]> = {
+  restaurant: ['restaurant', 'food', 'cafe', 'hawker'],
+  tourism: [
+    'tourism',
+    'tourist',
+    'nature',
+    'historical',
+    'culture',
+    'shopping',
+    'landmark',
+    'museum',
+    'heritage',
+    'theme park',
+    'beach',
+    'attraction',
+  ],
+  view: ['view', 'scenic view', 'scenic'],
+  night_market: ['night market', 'night_market', 'nightmarket', 'pasar malam'],
+  other: ['other'],
+};
+
+function categoryMatches(value: unknown, category: string): boolean {
+  const valueKey = String(value || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (!valueKey) return false;
+  const matchers = CATEGORY_MATCHERS[category];
+  if (matchers) return matchers.some((matcher) => valueKey.includes(matcher));
+  return valueKey === CATEGORY_MAP[category].label.toLowerCase();
+}
 
 let attractionsSchemaReady: boolean | null = null;
 
@@ -2454,7 +2515,10 @@ async function hasAttractionsSchema(db: any): Promise<boolean> {
 }
 
 function normaliseCategory(value: unknown): keyof typeof CATEGORY_MAP {
-  const key = String(value || 'all').toLowerCase();
+  const key = String(value || 'all')
+    .toLowerCase()
+    .trim()
+    .replace(/[\s-]+/g, '_');
   return key in CATEGORY_MAP ? key : 'all';
 }
 
@@ -2462,10 +2526,11 @@ async function generateAttractions(station: any, apiKey: string): Promise<any[] 
   const prompt =
     `List up to 12 real, well-known tourist attractions or points of interest near the "${station.name}" ` +
     `train station in ${station.state}, Malaysia. Aim for at least one item in each of these categories ` +
-    `where relevant: Food, Nature, Scenic view, Historical, Culture, Shopping.\n` +
+    `where relevant: Restaurant, Food, Tourism, Nature, Scenic view, Night market, Historical, Culture, Shopping, Other.\n` +
     `Respond with ONLY a JSON array (no markdown, no commentary). ` +
-    `Each item: {"name": string, "category": string (exactly one of Food, Nature, Scenic view, Historical, ` +
-    `Culture, Shopping, Other), "distance_km": number (approximate straight-line distance from the station), ` +
+    `Each item: {"name": string, "category": string (exactly one of Restaurant, Food, Tourism, Nature, ` +
+    `Scenic view, Night market, Historical, Culture, Shopping, Other), ` +
+    `"distance_km": number (approximate straight-line distance from the station), ` +
     `"description": string (max 20 words)}. Sort by distance_km ascending.`;
   try {
     const geminiRes = await fetch(
@@ -2504,13 +2569,18 @@ async function generateAttractions(station: any, apiKey: string): Promise<any[] 
   }
 }
 
-app.get('/api/stations/:id/attractions', authenticateToken, async (req: any, res) => {
+async function stationAttractionsHandler(req: any, res: any) {
   try {
     const stationId = parseInt(req.params.id, 10);
     if (!Number.isFinite(stationId)) return res.status(400).json({ error: 'Invalid station id.' });
 
     const category = normaliseCategory(req.query.category);
     const wanted = CATEGORY_MAP[category].label;
+    const isRecommendations = String(req.path || '').replace(/\/+$/, '').endsWith('/recommendations');
+    const radiusKm = Math.min(
+      50,
+      Math.max(1, Number.parseFloat(String(req.query.radius_km || '10')) || 10)
+    );
 
     const db = await getDB();
     const station = await db.get('SELECT id, name, state FROM Stations WHERE id = ?', [stationId]);
@@ -2594,20 +2664,31 @@ app.get('/api/stations/:id/attractions', authenticateToken, async (req: any, res
     }));
 
     const seen = new Set<string>();
-    const attractions = [...curatedItems, ...aiItems]
-      .filter((item) => !wanted || String(item.category).toLowerCase() === wanted.toLowerCase())
+    const filtered = [...curatedItems, ...aiItems]
+      .filter((item) => !wanted || categoryMatches(item.category, category))
       .filter((item) => {
         const key = item.name.toLowerCase();
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
+      .filter((item) => {
+        if (!isRecommendations) return true;
+        // Recommendations are strictly within the requested radius. On-file
+        // curated rows without a measured distance are tied to the nearest
+        // station, so they are kept; AI rows always carry a distance.
+        if (item.distanceKm == null) return item.source === 'curated';
+        return item.distanceKm <= radiusKm;
+      })
       .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+
+    const attractions = isRecommendations ? filtered.slice(0, 10) : filtered;
 
     res.json({
       station: { id: station.id, name: station.name, state: station.state },
       category,
       attractions,
+      radiusKm: isRecommendations ? radiusKm : null,
       aiConfigured: Boolean(apiKey),
       generatedAt,
     });
@@ -2617,6 +2698,321 @@ app.get('/api/stations/:id/attractions', authenticateToken, async (req: any, res
       error: 'Failed to load nearby attractions.',
       error_bm: 'Gagal memuatkan tarikan berdekatan.',
     });
+  }
+}
+
+app.get('/api/stations/:id/attractions', authenticateToken, stationAttractionsHandler);
+
+// Registered users only: guests get a 403 so the UI lock cannot be bypassed.
+app.get(
+  '/api/stations/:id/recommendations',
+  authenticateToken,
+  blockGuests,
+  stationAttractionsHandler
+);
+
+// ==========================================
+// GOOGLE CALENDAR (write-back)
+// ------------------------------------------
+// The Holidays table remains the source of truth for the prediction model.
+// These routes let a signed-in user add those holidays to their own Google
+// Calendar. The OAuth consent is started in the browser (see
+// connectGoogleCalendar() in src/lib/supabaseClient.ts); the provider refresh
+// token is posted here once and stored server-side only.
+// ==========================================
+
+function googleCalendarCredentials(): { clientId: string; clientSecret: string } | null {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+async function googleAccessTokenForUser(db: any, userId: number): Promise<string | null> {
+  const row = await db.get(
+    `SELECT refresh_token, access_token, access_token_expires_at, calendar_id
+     FROM UserGoogleCalendarTokens WHERE user_id = ?`,
+    [userId]
+  );
+  if (!row?.refresh_token) return null;
+
+  const expiresAt = row.access_token_expires_at ? new Date(row.access_token_expires_at).getTime() : 0;
+  if (row.access_token && expiresAt > Date.now() + 60_000) {
+    return row.access_token;
+  }
+
+  const credentials = googleCalendarCredentials();
+  if (!credentials) {
+    throw new Error(
+      'Google Calendar is not configured on the server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+    );
+  }
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      refresh_token: row.refresh_token,
+      grant_type: 'refresh_token',
+    }),
+  });
+
+  const payload: any = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !payload?.access_token) {
+    throw new Error(payload?.error_description || payload?.error || 'Google refused to refresh the Calendar token.');
+  }
+
+  const nextExpiry = new Date(Date.now() + (Number(payload.expires_in) || 3500) * 1000).toISOString();
+  await db.run(
+    `UPDATE UserGoogleCalendarTokens
+     SET access_token = ?, access_token_expires_at = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE user_id = ?`,
+    [payload.access_token, nextExpiry, userId]
+  );
+  return payload.access_token as string;
+}
+
+async function createGoogleCalendarEvent(
+  accessToken: string,
+  calendarId: string,
+  holiday: { name: string; date: string }
+): Promise<string> {
+  const appUrl = (process.env.APP_URL || 'https://etsystem-zeta.vercel.app').replace(/\/$/, '');
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        summary: `${holiday.name} (Malaysia public holiday)`,
+        description:
+          'Malaysian public holiday imported from the ETS Rider Predict System. ' +
+          'This event is informational and does not reserve a train seat.',
+        start: { date: holiday.date },
+        end: { date: nextIsoDate(holiday.date) },
+        source: { title: 'ETS Rider Predict System', url: appUrl },
+        reminders: { useDefault: true },
+      }),
+    }
+  );
+
+  const payload: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error?.message || 'Google Calendar rejected the event.');
+  }
+  if (!payload?.id) throw new Error('Google Calendar did not return an event id.');
+  return payload.id as string;
+}
+
+async function addHolidayToGoogleCalendar(db: any, userId: number, holiday: any) {
+  const existing = await db.get(
+    'SELECT event_id, calendar_id FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?',
+    [userId, holiday.id]
+  );
+  if (existing?.event_id) {
+    return { status: 'already' as const, eventId: existing.event_id as string };
+  }
+
+  const tokenRow = await db.get(
+    'SELECT calendar_id FROM UserGoogleCalendarTokens WHERE user_id = ?',
+    [userId]
+  );
+  if (!tokenRow) throw new Error('calendar_not_connected');
+
+  const accessToken = await googleAccessTokenForUser(db, userId);
+  if (!accessToken) throw new Error('calendar_not_connected');
+
+  const calendarId = tokenRow.calendar_id || 'primary';
+  const eventId = await createGoogleCalendarEvent(accessToken, calendarId, holiday);
+  await db.run(
+    `INSERT INTO UserGoogleCalendarEvents (user_id, holiday_id, calendar_id, event_id)
+     VALUES (?, ?, ?, ?)`,
+    [userId, holiday.id, calendarId, eventId]
+  );
+  return { status: 'created' as const, eventId };
+}
+
+app.post('/api/calendar/google/connect', authenticateToken, blockGuests, async (req: any, res) => {
+  const refreshToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token.trim() : '';
+  if (!refreshToken) {
+    return res.status(400).json({
+      error:
+        'Google did not return a refresh token. Reconnect and choose "Allow" on the Google consent screen.',
+      code: 'missing_refresh_token',
+    });
+  }
+
+  try {
+    const db = await getDB();
+    const expiresIn = Number(req.body?.expires_in) || 3500;
+    const expiresAt = req.body?.access_token
+      ? new Date(Date.now() + expiresIn * 1000).toISOString()
+      : null;
+
+    await db.run(
+      `INSERT INTO UserGoogleCalendarTokens
+         (user_id, google_email, refresh_token, access_token, access_token_expires_at, scope, calendar_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'primary')
+       ON CONFLICT (user_id) DO UPDATE SET
+         google_email = EXCLUDED.google_email,
+         refresh_token = EXCLUDED.refresh_token,
+         access_token = EXCLUDED.access_token,
+         access_token_expires_at = EXCLUDED.access_token_expires_at,
+         scope = EXCLUDED.scope,
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        req.user.id,
+        req.body?.google_email || null,
+        refreshToken,
+        req.body?.access_token || null,
+        expiresAt,
+        req.body?.scope || 'calendar.events',
+      ]
+    );
+
+    res.json({ ok: true, connected: true });
+  } catch (error) {
+    console.error('Google Calendar connect error:', error);
+    res.status(500).json({
+      error: 'Could not save the Google Calendar connection. Run supabase_migration_google_calendar.sql first.',
+    });
+  }
+});
+
+app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (req: any, res) => {
+  try {
+    const db = await getDB();
+    const row = await db.get(
+      `SELECT google_email, calendar_id, connected_at, updated_at
+       FROM UserGoogleCalendarTokens WHERE user_id = ?`,
+      [req.user.id]
+    );
+    const events = await db.get(
+      'SELECT COUNT(*) AS count FROM UserGoogleCalendarEvents WHERE user_id = ?',
+      [req.user.id]
+    );
+    res.json({
+      connected: Boolean(row),
+      googleEmail: row?.google_email || null,
+      calendarId: row?.calendar_id || 'primary',
+      connectedAt: row?.connected_at || null,
+      eventsAdded: Number(events?.count) || 0,
+      serverConfigured: Boolean(googleCalendarCredentials()),
+    });
+  } catch (error) {
+    console.error('Google Calendar status error:', error);
+    res.status(500).json({ error: 'Could not read the Google Calendar connection.' });
+  }
+});
+
+app.post('/api/calendar/google/disconnect', authenticateToken, blockGuests, async (req: any, res) => {
+  try {
+    const db = await getDB();
+    await db.run('DELETE FROM UserGoogleCalendarEvents WHERE user_id = ?', [req.user.id]);
+    await db.run('DELETE FROM UserGoogleCalendarTokens WHERE user_id = ?', [req.user.id]);
+    res.json({ ok: true, connected: false });
+  } catch (error) {
+    console.error('Google Calendar disconnect error:', error);
+    res.status(500).json({ error: 'Could not disconnect Google Calendar.' });
+  }
+});
+
+app.post('/api/calendar/google/holidays/:id', authenticateToken, blockGuests, async (req: any, res) => {
+  const holidayId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(holidayId)) return res.status(400).json({ error: 'Invalid holiday id.' });
+
+  try {
+    const db = await getDB();
+    const holiday = await db.get('SELECT id, name, date FROM Holidays WHERE id = ?', [holidayId]);
+    if (!holiday) return res.status(404).json({ error: 'Holiday not found.' });
+
+    const result = await addHolidayToGoogleCalendar(db, req.user.id, holiday);
+    res.json({ ok: true, ...result });
+  } catch (error: any) {
+    if (error?.message === 'calendar_not_connected') {
+      return res.status(409).json({
+        error: 'Connect Google Calendar first, then try again.',
+        code: 'calendar_not_connected',
+      });
+    }
+    console.error('Google Calendar add error:', error);
+    res.status(502).json({ error: error?.message || 'Google Calendar could not add this holiday.' });
+  }
+});
+
+app.post('/api/calendar/google/sync-holidays', authenticateToken, blockGuests, async (req: any, res) => {
+  try {
+    const db = await getDB();
+    const today = new Date().toISOString().slice(0, 10);
+    const holidays = await db.all(
+      'SELECT id, name, date FROM Holidays WHERE date >= ? ORDER BY date ASC LIMIT 60',
+      [today]
+    );
+
+    let created = 0;
+    let already = 0;
+    const failed: string[] = [];
+    for (const holiday of holidays) {
+      try {
+        const result = await addHolidayToGoogleCalendar(db, req.user.id, holiday);
+        if (result.status === 'created') created += 1;
+        else already += 1;
+      } catch (error: any) {
+        if (error?.message === 'calendar_not_connected') {
+          return res.status(409).json({
+            error: 'Connect Google Calendar first, then try again.',
+            code: 'calendar_not_connected',
+          });
+        }
+        failed.push(holiday.name);
+      }
+    }
+
+    res.json({ ok: true, created, already, failed, total: holidays.length });
+  } catch (error) {
+    console.error('Google Calendar sync error:', error);
+    res.status(500).json({ error: 'Could not sync holidays to Google Calendar.' });
+  }
+});
+
+app.delete('/api/calendar/google/holidays/:id', authenticateToken, blockGuests, async (req: any, res) => {
+  const holidayId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(holidayId)) return res.status(400).json({ error: 'Invalid holiday id.' });
+
+  try {
+    const db = await getDB();
+    const mapping = await db.get(
+      'SELECT event_id, calendar_id FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?',
+      [req.user.id, holidayId]
+    );
+    if (!mapping?.event_id) return res.json({ ok: true, removed: false });
+
+    const accessToken = await googleAccessTokenForUser(db, req.user.id);
+    if (accessToken) {
+      const calendarId = mapping.calendar_id || 'primary';
+      const deleteRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(mapping.event_id)}`,
+        { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      // 404/410 means it is already gone; both are fine.
+      if (!deleteRes.ok && deleteRes.status !== 404 && deleteRes.status !== 410) {
+        const payload: any = await deleteRes.json().catch(() => ({}));
+        throw new Error(payload?.error?.message || 'Google Calendar could not remove the event.');
+      }
+    }
+
+    await db.run('DELETE FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?', [
+      req.user.id,
+      holidayId,
+    ]);
+    res.json({ ok: true, removed: true });
+  } catch (error: any) {
+    console.error('Google Calendar remove error:', error);
+    res.status(502).json({ error: error?.message || 'Could not remove the event from Google Calendar.' });
   }
 });
 
@@ -2645,11 +3041,22 @@ async function startServer() {
   });
 }
 
-// api/[...path].ts imports this app and wraps it with serverless-http. In that
-// environment we must not open a port or attach a Vite/static file server.
+// api/index.ts imports this app and forwards Vercel's Node request to it. In
+// that environment we must not open a port or attach a Vite/static file server.
 export { app };
 export default app;
-if (!process.env.VERCEL && !process.env.VERCEL_ENV) startServer();
+
+const isServerless = Boolean(
+  process.env.VERCEL ||
+  process.env.VERCEL_ENV ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+if (!isServerless) {
+  startServer().catch((error) => {
+    console.error('Failed to start local server:', error);
+  });
+}
+
 
 
 

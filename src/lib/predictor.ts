@@ -116,7 +116,7 @@ export function resetModel(): ModelMetrics {
   try {
     if (fs.existsSync(METADATA_PATH)) fs.unlinkSync(METADATA_PATH);
     const mlDir = path.resolve(process.cwd(), 'ml');
-    ['model.pkl', 'model_cols.pkl', 'model_daily.pkl', 'predictions_by_date.csv'].forEach(f => {
+    ['model.pkl', 'model.pkl.gz', 'model_cols.pkl', 'model_daily.pkl', 'model_forest.bin.gz', 'model_columns.json', 'predictions_by_date.csv'].forEach(f => {
       const p = path.resolve(mlDir, f);
       if (fs.existsSync(p)) fs.unlinkSync(p);
     });

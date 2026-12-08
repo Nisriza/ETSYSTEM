@@ -1,8 +1,9 @@
 # Python dependencies for ml/predict.py and ml/train.py.
 #
-# Pinned to the versions that produced the committed ml/model.pkl so unpickling
+# Pinned to the versions that produced the local ml/model.pkl.gz so unpickling
 # does not emit an "InconsistentVersionWarning" and predictions stay identical.
-# Re-pin only together with a retrain.
+# Re-pin only together with a retrain. These packages are NOT installed on
+# Vercel; api/predict.py uses only the standard library.
 numpy==2.3.4
 pandas==2.3.3
 scikit-learn==1.7.2

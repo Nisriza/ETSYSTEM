@@ -1,7 +1,8 @@
-# Root requirements.txt lets Vercel install the dependencies needed by the
-# file-based Python function in api/predict.py. No web framework is listed, so
-# Vite remains the detected framework and /api stays file-based functions.
-numpy==2.3.4
-pandas==2.3.3
-scikit-learn==1.7.2
-joblib==1.5.2
+# No third-party Python packages are required by the Vercel functions.
+#
+# api/predict.py walks the pre-exported forest in ml/model_forest.bin.gz using
+# only the Python standard library. Installing scikit-learn/SciPy here used to
+# push the function bundle over Vercel's 225 MB limit (SciPy alone is ~200 MB).
+#
+# Retraining and forest export run locally (ml/train.py, ml/export_forest.py),
+# where the full ML stack is installed via ml/requirements.txt.

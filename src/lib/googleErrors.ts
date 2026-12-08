@@ -53,6 +53,12 @@ const COPY = {
     configHint:
       'Fix: set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel → Settings → Environment Variables, then redeploy. Locally, set them in .env.local.',
 
+    apiTitle: 'The app API is not reachable',
+    apiMsg:
+      'The page loaded, but its /api endpoints returned 404, so the Google configuration endpoint cannot be read.',
+    apiHint:
+      'Fix: confirm the Vercel project serving this domain deploys api/index.ts and vercel.json, then open /api/health — it must return {"ok":true}. Also check that you are on the production domain, not an old preview URL.',
+
     serverTitle: 'Sign-in could not be completed',
     serverMsg: 'The server rejected the Google session after sign-in.',
     serverHint: 'Please try again. If it keeps failing, contact the administrator.',
@@ -108,6 +114,12 @@ const COPY = {
     configHint:
       'Penyelesaian: tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY dalam Vercel → Settings → Environment Variables, kemudian deploy semula. Secara tempatan, tetapkan kedua-duanya dalam .env.local.',
 
+    apiTitle: 'API aplikasi tidak dapat dihubungi',
+    apiMsg:
+      'Halaman dimuatkan, tetapi laluan /api memulangkan 404, jadi konfigurasi Google tidak dapat dibaca.',
+    apiHint:
+      'Penyelesaian: pastikan projek Vercel yang melayani domain ini menggunakan api/index.ts dan vercel.json, kemudian buka /api/health — ia mesti memulangkan {"ok":true}. Pastikan juga anda berada di domain produksi, bukan URL pratonton lama.',
+
     serverTitle: 'Log masuk tidak dapat disempurnakan',
     serverMsg: 'Pelayan menolak sesi Google selepas log masuk.',
     serverHint: 'Sila cuba lagi. Jika masih gagal, hubungi pentadbir.',
@@ -154,6 +166,9 @@ export function describeGoogleAuthError(raw: string, isBM: boolean): FriendlyAut
   }
   if (m.includes('migration') || m.includes('supabase_uid') || m.includes('column')) {
     return { title: c.migrationTitle, message: c.migrationMsg, hint: c.migrationHint };
+  }
+  if (m.includes('not reachable') || m.includes('404') || m.includes('/api')) {
+    return { title: c.apiTitle, message: c.apiMsg, hint: c.apiHint };
   }
   if (m.includes('not configured')) {
     return { title: c.configTitle, message: c.configMsg, hint: c.configHint };

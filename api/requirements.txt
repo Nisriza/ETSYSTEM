@@ -1,6 +1,8 @@
-# Dependencies for the Vercel Python prediction function (api/predict.py).
-# Pinned to the same versions that produced the committed ml/model.pkl.
-numpy==2.3.4
-pandas==2.3.3
-scikit-learn==1.7.2
-joblib==1.5.2
+# The Vercel Python predictor (api/predict.py) intentionally has no third-party
+# dependencies. It walks the pre-exported forest in ml/model_forest.bin.gz using
+# only the Python standard library.
+#
+# Do not add numpy, pandas, scikit-learn, SciPy or joblib here: SciPy alone is
+# ~200 MB on Linux and Vercel caps a Python function bundle at 225 MB, which
+# caused the deployment to fail. Retraining/exporting happens locally via
+# ml/train.py and ml/export_forest.py, where the full ML stack is available.

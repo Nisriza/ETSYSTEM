@@ -223,6 +223,16 @@ function AppContent() {
     handleLoginSuccess(data.user, data.token);
   };
 
+  /**
+   * Opened from a locked card (travel recommendations). A guest still has a
+   * session, so end it first — otherwise the login screen would never render.
+   */
+  const requestLogin = async () => {
+    await handleLogout();
+    setLoginMode('signin');
+    setShowLogin(true);
+  };
+
   const handleLogout = async () => {
     if (token) {
       try {
@@ -363,8 +373,20 @@ function AppContent() {
       </header>
 
       <main className="flex-1" id="main-content">
-        {user.role === 'passenger' && (isBM ? <PassengerViewBM user={user} token={token} /> : <PassengerView user={user} token={token} />)}
-        {user.role === 'guest' && (isBM ? <PassengerViewBM user={user} token={token} /> : <PassengerView user={user} token={token} />)}
+        {user.role === 'passenger' && (
+          isBM ? (
+            <PassengerViewBM user={user} token={token} onRequestLogin={requestLogin} />
+          ) : (
+            <PassengerView user={user} token={token} onRequestLogin={requestLogin} />
+          )
+        )}
+        {user.role === 'guest' && (
+          isBM ? (
+            <PassengerViewBM user={user} token={token} onRequestLogin={requestLogin} />
+          ) : (
+            <PassengerView user={user} token={token} onRequestLogin={requestLogin} />
+          )
+        )}
         {user.role === 'operator' && (isBM ? <OperatorViewBM user={user} token={token} /> : <OperatorView user={user} token={token} />)}
         {user.role === 'admin' && (isBM ? <AdminViewBM user={user} token={token} /> : <AdminView user={user} token={token} />)}
       </main>
