@@ -17,7 +17,6 @@ import {
   getSupabaseClient,
   readOAuthCodeFromUrl,
   readOAuthTokensFromUrl,
-  consumeGoogleCalendarRequested,
 } from './supabaseClient';
 import type { User } from '../types';
 
@@ -122,44 +121,6 @@ async function doBridgeSupabaseSession(): Promise<BridgedSession | null> {
 
   if (!payload?.token || !payload?.user) {
     throw new Error('The server did not return a session for this Google account.');
-  }
-
-  // 4. If this OAuth round-trip was started by "Connect Google Calendar",
-  //    persist the provider refresh token server-side. Failure here must not
-  //    block the normal ETS sign-in — the user can retry from the calendar card.
-  if (consumeGoogleCalendarRequested()) {
-    const session = data.session as any;
-    const refreshToken: string | undefined = session?.provider_refresh_token;
-    try {
-      if (!refreshToken) {
-        console.warn(
-          '[calendar] Google did not return a refresh token. Revoke the app at myaccount.google.com/permissions and reconnect.'
-        );
-      } else {
-        const connectRes = await apiFetch('/api/calendar/google/connect', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${payload.token}`,
-          },
-          body: JSON.stringify({
-            refresh_token: refreshToken,
-            access_token: session?.provider_token || null,
-            expires_in: session?.provider_token ? 3500 : null,
-            google_email: session?.user?.email || (payload.user as any).email || null,
-            scope: session?.provider_token ? 'calendar.events' : null,
-          }),
-        });
-        if (!connectRes.ok) {
-          const body = await connectRes.json().catch(() => ({}));
-          console.warn('[calendar] Could not store Google Calendar tokens:', body?.error || connectRes.status);
-        } else {
-          console.info('[calendar] Google Calendar connected for this account.');
-        }
-      }
-    } catch (error) {
-      console.warn('[calendar] Google Calendar token exchange failed:', error);
-    }
   }
 
   console.info(

@@ -1209,8 +1209,143 @@ function toIsoHolidayDate(value: string): string {
   return isNaN(parsed.getTime()) ? s : parsed.toISOString().split('T')[0];
 }
 
+// ==========================================
+// GOOGLE CALENDAR HOLIDAY SYNC (read-only)
+// ------------------------------------------
+// Google publishes a public "Holidays in Malaysia" calendar. We read it with
+// an API key (no OAuth, no user consent) and upsert the dates into the
+// Holidays table, which stays the source of truth for the prediction model.
+// The key only needs the Google Calendar API enabled; it is never sent to the
+// browser. GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are NOT required.
+// ==========================================
+const GOOGLE_HOLIDAY_CALENDAR_ID =
+  process.env.GOOGLE_HOLIDAY_CALENDAR_ID || 'en.malaysia#holiday@group.v.calendar.google.com';
+const GOOGLE_HOLIDAY_SYNC_TTL_MS = 6 * 60 * 60 * 1000;
+const googleHolidaySyncCache = new Map<number, { at: number; result: any }>();
+
+function googleCalendarApiKey(): string {
+  return firstRealValue(process.env.GOOGLE_CALENDAR_API_KEY, process.env.GOOGLE_API_KEY);
+}
+
+function cleanGoogleHolidayName(summary: unknown): string {
+  return String(summary || '')
+    .replace(/\s*\((?:regional|public|observed)[^)]*\)\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchGoogleHolidaysForYear(year: number, apiKey: string): Promise<any[]> {
+  const events: any[] = [];
+  let pageToken = '';
+  for (let page = 0; page < 10; page += 1) {
+    const params = new URLSearchParams({
+      key: apiKey,
+      singleEvents: 'true',
+      orderBy: 'startTime',
+      timeMin: `${year}-01-01T00:00:00Z`,
+      timeMax: `${year}-12-31T23:59:59Z`,
+      maxResults: '250',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+
+    const response = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+        GOOGLE_HOLIDAY_CALENDAR_ID
+      )}/events?${params.toString()}`
+    );
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error(`Google Calendar responded ${response.status}: ${detail.slice(0, 200)}`);
+    }
+    const data: any = await response.json();
+    if (Array.isArray(data.items)) events.push(...data.items);
+    pageToken = data.nextPageToken || '';
+    if (!pageToken) break;
+  }
+  return events;
+}
+
+async function syncGoogleHolidays(year: number) {
+  const apiKey = googleCalendarApiKey();
+  if (!apiKey) {
+    return { configured: false, year, fetched: 0, created: 0, skipped: 0 };
+  }
+
+  const events = await fetchGoogleHolidaysForYear(year, apiKey);
+  const db = await getDB();
+  let created = 0;
+  let skipped = 0;
+
+  for (const event of events) {
+    const date = String(event?.start?.date || event?.start?.dateTime || '').slice(0, 10);
+    const name = cleanGoogleHolidayName(event?.summary);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) {
+      skipped += 1;
+      continue;
+    }
+
+    const uid = `google:${event?.id || `${date}:${name}`}`;
+    try {
+      const existing = await db.get(
+        'SELECT id FROM Holidays WHERE external_uid = ? OR (name = ? AND date = ?)',
+        [uid, name, date]
+      );
+      if (existing) {
+        skipped += 1;
+        continue;
+      }
+      await db.run(
+        `INSERT INTO Holidays (name, date, country, state, source, external_uid)
+         VALUES (?, ?, 'Malaysia', 'ALL', 'google', ?)`,
+        [name, date, uid]
+      );
+      created += 1;
+    } catch (error) {
+      console.warn('Google holiday insert skipped:', (error as any)?.message);
+      skipped += 1;
+    }
+  }
+
+  return {
+    configured: true,
+    year,
+    fetched: events.length,
+    created,
+    skipped,
+    calendarId: GOOGLE_HOLIDAY_CALENDAR_ID,
+  };
+}
+
+// Best-effort automatic sync: when a deployment has the Calendar key but the
+// year's rows have never been imported, pull them the first time the holiday
+// list is requested. The in-memory TTL keeps it to one attempt per instance.
+async function ensureGoogleHolidaysSynced(year: number): Promise<void> {
+  if (!googleCalendarApiKey()) return;
+
+  const cached = googleHolidaySyncCache.get(year);
+  if (cached && Date.now() - cached.at < GOOGLE_HOLIDAY_SYNC_TTL_MS) return;
+
+  try {
+    const db = await getDB();
+    const existing = await db.get(
+      "SELECT COUNT(*) AS count FROM Holidays WHERE source = 'google' AND date LIKE ?",
+      [`${year}-%`]
+    );
+    if (Number(existing?.count) > 0) {
+      googleHolidaySyncCache.set(year, { at: Date.now(), result: { already: true } });
+      return;
+    }
+    const result = await syncGoogleHolidays(year);
+    googleHolidaySyncCache.set(year, { at: Date.now(), result });
+  } catch (error) {
+    console.warn('Automatic Google holiday sync skipped:', (error as any)?.message);
+    googleHolidaySyncCache.set(year, { at: Date.now(), result: { error: true } });
+  }
+}
+
 app.get('/api/holidays', async (req, res) => {
   try {
+    await ensureGoogleHolidaysSynced(new Date().getFullYear());
     const db = await getDB();
     const now = new Date();
     const curYear = now.getFullYear();
@@ -2577,13 +2712,13 @@ function normaliseCategory(value: unknown): keyof typeof CATEGORY_MAP {
 
 async function generateAttractions(station: any, apiKey: string): Promise<any[] | null> {
   const prompt =
-    `List up to 12 real, well-known tourist attractions or points of interest near the "${station.name}" ` +
+    `List up to 12 real, well-known tourist attractions or points of interest within 10 km of the "${station.name}" ` +
     `train station in ${station.state}, Malaysia. Aim for at least one item in each of these categories ` +
     `where relevant: Restaurant, Food, Tourism, Nature, Scenic view, Night market, Historical, Culture, Shopping, Other.\n` +
     `Respond with ONLY a JSON array (no markdown, no commentary). ` +
     `Each item: {"name": string, "category": string (exactly one of Restaurant, Food, Tourism, Nature, ` +
     `Scenic view, Night market, Historical, Culture, Shopping, Other), ` +
-    `"distance_km": number (approximate straight-line distance from the station), ` +
+    `"distance_km": number (approximate straight-line distance from the station, must be 10 or less), ` +
     `"description": string (max 20 words)}. Sort by distance_km ascending.`;
   try {
     const geminiRes = await fetch(
@@ -2622,128 +2757,186 @@ async function generateAttractions(station: any, apiKey: string): Promise<any[] 
   }
 }
 
+interface LoadedAttraction {
+  name: string;
+  category: string;
+  distanceKm: number | null;
+  description: string;
+  source: 'curated' | 'ai';
+}
+
+interface LoadedAttractions {
+  station: any;
+  category: keyof typeof CATEGORY_MAP;
+  radiusKm: number | null;
+  attractions: LoadedAttraction[];
+  aiConfigured: boolean;
+  generatedAt: string | null;
+}
+
+interface LoadAttractionsOptions {
+  stationId: number;
+  category: keyof typeof CATEGORY_MAP;
+  radiusKm?: number | null;
+  limit?: number | null;
+  refresh?: boolean;
+  /** When true, rows without a known distance are excluded (strict radius). */
+  requireDistance?: boolean;
+}
+
+/**
+ * Shared loader for the nearby-attractions list and the Gemini travel chat.
+ * Returns only places tied to the station, optionally clipped to a radius and
+ * a maximum count, with curated destinations first then cached AI suggestions.
+ */
+async function loadStationAttractions({
+  stationId,
+  category,
+  radiusKm = null,
+  limit = null,
+  refresh = false,
+  requireDistance = false,
+}: LoadAttractionsOptions): Promise<LoadedAttractions | null> {
+  const wanted = CATEGORY_MAP[category].label;
+  const db = await getDB();
+  const station = await db.get('SELECT id, name, state FROM Stations WHERE id = ?', [stationId]);
+  if (!station) return null;
+
+  const schemaReady = await hasAttractionsSchema(db);
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
+
+  let curatedRows: any[] = [];
+  let aiRows: any[] = [];
+  try {
+    if (schemaReady) {
+      curatedRows = await db.all(
+        "SELECT name, category, notes, distance_km FROM Destinations WHERE nearest_station_id = ? AND COALESCE(source, 'curated') = 'curated' ORDER BY name ASC",
+        [stationId]
+      );
+      aiRows = await db.all(
+        "SELECT name, category, notes, distance_km, generated_at FROM Destinations WHERE nearest_station_id = ? AND source = 'ai' ORDER BY distance_km ASC",
+        [stationId]
+      );
+    } else {
+      curatedRows = await db.all(
+        'SELECT name, category, notes FROM Destinations WHERE nearest_station_id = ? ORDER BY name ASC',
+        [stationId]
+      );
+    }
+  } catch (error) {
+    console.warn('Attractions read failed:', (error as any)?.message);
+  }
+
+  const newest = aiRows.reduce<string | null>((acc, row) => {
+    const value = row.generated_at ? String(row.generated_at) : null;
+    if (!value) return acc;
+    return !acc || value > acc ? value : acc;
+  }, null);
+  let generatedAt = newest;
+  const isFresh =
+    Boolean(newest) && Date.now() - new Date(newest as string).getTime() < ATTRACTIONS_TTL_MS;
+
+  if ((!isFresh || refresh) && apiKey) {
+    const generated = await generateAttractions(station, apiKey);
+    if (generated && generated.length > 0) {
+      aiRows = generated.map((item: any) => ({ ...item, notes: item.description }));
+      generatedAt = new Date().toISOString();
+      if (schemaReady) {
+        try {
+          await db.run("DELETE FROM Destinations WHERE nearest_station_id = ? AND source = 'ai'", [stationId]);
+          for (const item of generated) {
+            await db.run(
+              `INSERT INTO Destinations (name, category, nearest_station_id, notes, distance_km, source, generated_at)
+               VALUES (?, ?, ?, ?, ?, 'ai', ?)`,
+              [item.name, item.category, stationId, item.description, item.distanceKm, generatedAt]
+            );
+          }
+        } catch (error) {
+          console.warn('Attractions cache write failed:', (error as any)?.message);
+        }
+      }
+    }
+  }
+
+  const curatedItems = curatedRows.map((d: any) => ({
+    name: d.name,
+    category: d.category || 'Other',
+    distanceKm: d.distance_km != null ? Number(d.distance_km) : null,
+    description: d.notes || '',
+    source: 'curated' as const,
+  }));
+  const aiItems = aiRows.map((a: any) => ({
+    name: a.name,
+    category: a.category || 'Other',
+    distanceKm:
+      a.distance_km != null
+        ? Number(a.distance_km)
+        : a.distanceKm != null
+          ? Number(a.distanceKm)
+          : null,
+    description: a.notes || a.description || '',
+    source: 'ai' as const,
+  }));
+
+  const seen = new Set<string>();
+  const filtered = [...curatedItems, ...aiItems]
+    .filter((item) => !wanted || categoryMatches(item.category, category))
+    .filter((item) => {
+      const key = item.name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .filter((item) => {
+      if (radiusKm == null) return true;
+      if (item.distanceKm == null) {
+        // On-file curated rows without a measured distance are tied to the
+        // nearest station, so the list keeps them. The strict chat path asks
+        // for a known distance so every answer is provably within the radius.
+        return requireDistance ? false : item.source === 'curated';
+      }
+      return item.distanceKm <= radiusKm;
+    })
+    .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+
+  return {
+    station,
+    category,
+    radiusKm,
+    attractions: limit != null ? filtered.slice(0, limit) : filtered,
+    aiConfigured: Boolean(apiKey),
+    generatedAt,
+  };
+}
+
 async function stationAttractionsHandler(req: any, res: any) {
   try {
     const stationId = parseInt(req.params.id, 10);
     if (!Number.isFinite(stationId)) return res.status(400).json({ error: 'Invalid station id.' });
 
     const category = normaliseCategory(req.query.category);
-    const wanted = CATEGORY_MAP[category].label;
     const isRecommendations = String(req.path || '').replace(/\/+$/, '').endsWith('/recommendations');
     const radiusKm = Math.min(
       50,
       Math.max(1, Number.parseFloat(String(req.query.radius_km || '10')) || 10)
     );
 
-    const db = await getDB();
-    const station = await db.get('SELECT id, name, state FROM Stations WHERE id = ?', [stationId]);
-    if (!station) return res.status(404).json({ error: 'Station not found.' });
-
-    const schemaReady = await hasAttractionsSchema(db);
-    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
-    const refresh = req.query.refresh === '1' && req.user.role === 'admin';
-
-    let curatedRows: any[] = [];
-    let aiRows: any[] = [];
-    try {
-      if (schemaReady) {
-        curatedRows = await db.all(
-          "SELECT name, category, notes, distance_km FROM Destinations WHERE nearest_station_id = ? AND COALESCE(source, 'curated') = 'curated' ORDER BY name ASC",
-          [stationId]
-        );
-        aiRows = await db.all(
-          "SELECT name, category, notes, distance_km, generated_at FROM Destinations WHERE nearest_station_id = ? AND source = 'ai' ORDER BY distance_km ASC",
-          [stationId]
-        );
-      } else {
-        curatedRows = await db.all(
-          'SELECT name, category, notes FROM Destinations WHERE nearest_station_id = ? ORDER BY name ASC',
-          [stationId]
-        );
-      }
-    } catch (error) {
-      console.warn('Attractions read failed:', (error as any)?.message);
-    }
-
-    const newest = aiRows.reduce<string | null>((acc, row) => {
-      const value = row.generated_at ? String(row.generated_at) : null;
-      if (!value) return acc;
-      return !acc || value > acc ? value : acc;
-    }, null);
-    let generatedAt = newest;
-    const isFresh =
-      Boolean(newest) && Date.now() - new Date(newest as string).getTime() < ATTRACTIONS_TTL_MS;
-
-    if ((!isFresh || refresh) && apiKey) {
-      const generated = await generateAttractions(station, apiKey);
-      if (generated && generated.length > 0) {
-        aiRows = generated.map((item: any) => ({ ...item, notes: item.description }));
-        generatedAt = new Date().toISOString();
-        if (schemaReady) {
-          try {
-            await db.run("DELETE FROM Destinations WHERE nearest_station_id = ? AND source = 'ai'", [stationId]);
-            for (const item of generated) {
-              await db.run(
-                `INSERT INTO Destinations (name, category, nearest_station_id, notes, distance_km, source, generated_at)
-                 VALUES (?, ?, ?, ?, ?, 'ai', ?)`,
-                [item.name, item.category, stationId, item.description, item.distanceKm, generatedAt]
-              );
-            }
-          } catch (error) {
-            console.warn('Attractions cache write failed:', (error as any)?.message);
-          }
-        }
-      }
-    }
-
-    const curatedItems = curatedRows.map((d: any) => ({
-      name: d.name,
-      category: d.category || 'Other',
-      distanceKm: d.distance_km != null ? Number(d.distance_km) : null,
-      description: d.notes || '',
-      source: 'curated' as const,
-    }));
-    const aiItems = aiRows.map((a: any) => ({
-      name: a.name,
-      category: a.category || 'Other',
-      distanceKm:
-        a.distance_km != null
-          ? Number(a.distance_km)
-          : a.distanceKm != null
-            ? Number(a.distanceKm)
-            : null,
-      description: a.notes || a.description || '',
-      source: 'ai' as const,
-    }));
-
-    const seen = new Set<string>();
-    const filtered = [...curatedItems, ...aiItems]
-      .filter((item) => !wanted || categoryMatches(item.category, category))
-      .filter((item) => {
-        const key = item.name.toLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .filter((item) => {
-        if (!isRecommendations) return true;
-        // Recommendations are strictly within the requested radius. On-file
-        // curated rows without a measured distance are tied to the nearest
-        // station, so they are kept; AI rows always carry a distance.
-        if (item.distanceKm == null) return item.source === 'curated';
-        return item.distanceKm <= radiusKm;
-      })
-      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-
-    const attractions = isRecommendations ? filtered.slice(0, 10) : filtered;
+    const loaded = await loadStationAttractions({
+      stationId,
+      category,
+      radiusKm: isRecommendations ? radiusKm : null,
+      limit: isRecommendations ? 10 : null,
+      refresh: req.query.refresh === '1' && req.user.role === 'admin',
+    });
+    if (!loaded) return res.status(404).json({ error: 'Station not found.' });
 
     res.json({
-      station: { id: station.id, name: station.name, state: station.state },
-      category,
-      attractions,
-      radiusKm: isRecommendations ? radiusKm : null,
-      aiConfigured: Boolean(apiKey),
-      generatedAt,
+      station: { id: loaded.station.id, name: loaded.station.name, state: loaded.station.state },
+      category: loaded.category,
+      attractions: loaded.attractions,
+      radiusKm: loaded.radiusKm,
+      aiConfigured: loaded.aiConfigured,
+      generatedAt: loaded.generatedAt,
     });
   } catch (error) {
     console.error('Attractions error:', error);
@@ -2765,307 +2958,223 @@ app.get(
 );
 
 // ==========================================
-// GOOGLE CALENDAR (write-back)
+// AI TRAVEL CHAT (Gemini, 10 km radius)
 // ------------------------------------------
-// The Holidays table remains the source of truth for the prediction model.
-// These routes let a signed-in user add those holidays to their own Google
-// Calendar. The OAuth consent is started in the browser (see
-// connectGoogleCalendar() in src/lib/supabaseClient.ts); the provider refresh
-// token is posted here once and stored server-side only.
+// The passenger picks a district, station and category, then chats about what
+// is nearby. Places come from the same curated + Gemini cache as the list
+// endpoint, tightly capped to 10 km, and Gemini only ever phrases the answer
+// from that provided list so it cannot invent far-away places.
 // ==========================================
+const ATTRACTION_CHAT_RADIUS_KM = 10;
 
-function googleCalendarCredentials(): { clientId: string; clientSecret: string } | null {
-  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-  return clientId && clientSecret ? { clientId, clientSecret } : null;
+function buildAttractionChatFallback(
+  station: any,
+  places: LoadedAttraction[],
+  lang: 'en' | 'bm'
+): string {
+  if (places.length === 0) {
+    return lang === 'bm'
+      ? `Saya tidak menemui tempat dalam ${ATTRACTION_CHAT_RADIUS_KM} km dari stesen ${station.name}. Cuba kategori lain atau stesen berdekatan.`
+      : `I could not find any places within ${ATTRACTION_CHAT_RADIUS_KM} km of ${station.name} station. Try another category or a nearby station.`;
+  }
+  const top = places
+    .slice(0, 3)
+    .map((place) => `${place.name}${place.distanceKm != null ? ` (${place.distanceKm} km)` : ''}`)
+    .join(', ');
+  return lang === 'bm'
+    ? `Di sekitar stesen ${station.name} (dalam ${ATTRACTION_CHAT_RADIUS_KM} km), ini yang saya jumpa: ${top}. Anda boleh tanya tentang makanan, tempat menarik atau pasar malam.`
+    : `Near ${station.name} station (within ${ATTRACTION_CHAT_RADIUS_KM} km), here is what I found: ${top}. Ask me about food, attractions, or night markets.`;
 }
 
-async function googleAccessTokenForUser(db: any, userId: number): Promise<string | null> {
-  const row = await db.get(
-    `SELECT refresh_token, access_token, access_token_expires_at, calendar_id
-     FROM UserGoogleCalendarTokens WHERE user_id = ?`,
-    [userId]
-  );
-  if (!row?.refresh_token) return null;
+async function generateAttractionChatReply(opts: {
+  apiKey: string;
+  station: any;
+  category: keyof typeof CATEGORY_MAP;
+  places: LoadedAttraction[];
+  message: string;
+  history: any[];
+  lang: 'en' | 'bm';
+}): Promise<string> {
+  const { apiKey, station, category, places, message, history, lang } = opts;
+  const categoryLabel = CATEGORY_MAP[category].en;
+  const placeLines = places
+    .map(
+      (place) =>
+        `- ${place.name} [${place.category}]` +
+        `${place.distanceKm != null ? ` - ${place.distanceKm} km` : ''}: ${place.description}`
+    )
+    .join('\n');
 
-  const expiresAt = row.access_token_expires_at ? new Date(row.access_token_expires_at).getTime() : 0;
-  if (row.access_token && expiresAt > Date.now() + 60_000) {
-    return row.access_token;
+  const systemInstruction =
+    `You are a friendly local travel assistant inside the ETS Rider Predict System in Malaysia.\n` +
+    `The user is looking for ${categoryLabel} near ${station.name} station in ${station.state}, Malaysia.\n` +
+    `Only use the PROVIDED PLACES below. Never invent places, distances or opening hours. ` +
+    `Every provided place is within ${ATTRACTION_CHAT_RADIUS_KM} km of the station.\n` +
+    `Reply conversationally in ${lang === 'bm' ? 'Bahasa Melayu' : 'English'} using 2-4 short sentences. ` +
+    `Mention the nearest 2-3 places with their distances. If the list is empty, say that nothing was found ` +
+    `within ${ATTRACTION_CHAT_RADIUS_KM} km and suggest another category or nearby station.\n` +
+    `PROVIDED PLACES:\n${placeLines || '(none)'}`;
+
+  const contents: any[] = [];
+  for (const item of history.slice(-8)) {
+    const text = String(item?.text || '').trim();
+    if (!text) continue;
+    contents.push({
+      role: item?.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: text.slice(0, 500) }],
+    });
   }
-
-  const credentials = googleCalendarCredentials();
-  if (!credentials) {
-    throw new Error(
-      'Google Calendar is not configured on the server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
-    );
-  }
-
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: credentials.clientId,
-      client_secret: credentials.clientSecret,
-      refresh_token: row.refresh_token,
-      grant_type: 'refresh_token',
-    }),
+  contents.push({
+    role: 'user',
+    parts: [
+      {
+        text:
+          message ||
+          `Show me ${categoryLabel.toLowerCase()} near ${station.name} within ${ATTRACTION_CHAT_RADIUS_KM} km.`,
+      },
+    ],
   });
 
-  const payload: any = await tokenRes.json().catch(() => ({}));
-  if (!tokenRes.ok || !payload?.access_token) {
-    throw new Error(payload?.error_description || payload?.error || 'Google refused to refresh the Calendar token.');
-  }
-
-  const nextExpiry = new Date(Date.now() + (Number(payload.expires_in) || 3500) * 1000).toISOString();
-  await db.run(
-    `UPDATE UserGoogleCalendarTokens
-     SET access_token = ?, access_token_expires_at = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE user_id = ?`,
-    [payload.access_token, nextExpiry, userId]
-  );
-  return payload.access_token as string;
-}
-
-async function createGoogleCalendarEvent(
-  accessToken: string,
-  calendarId: string,
-  holiday: { name: string; date: string }
-): Promise<string> {
-  const appUrl = (process.env.APP_URL || 'https://etsystem-zeta.vercel.app').replace(/\/$/, '');
-  const res = await fetch(
-    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
+  const geminiRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=` +
+      encodeURIComponent(apiKey),
     {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        summary: `${holiday.name} (Malaysia public holiday)`,
-        description:
-          'Malaysian public holiday imported from the ETS Rider Predict System. ' +
-          'This event is informational and does not reserve a train seat.',
-        start: { date: holiday.date },
-        end: { date: nextIsoDate(holiday.date) },
-        source: { title: 'ETS Rider Predict System', url: appUrl },
-        reminders: { useDefault: true },
+        contents,
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
       }),
     }
   );
 
-  const payload: any = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(payload?.error?.message || 'Google Calendar rejected the event.');
+  if (!geminiRes.ok) {
+    const detail = await geminiRes.text().catch(() => '');
+    throw new Error(`Gemini responded ${geminiRes.status}: ${detail.slice(0, 200)}`);
   }
-  if (!payload?.id) throw new Error('Google Calendar did not return an event id.');
-  return payload.id as string;
+
+  const data: any = await geminiRes.json();
+  const text = (data?.candidates?.[0]?.content?.parts || [])
+    .map((part: any) => part?.text || '')
+    .join(' ')
+    .trim();
+  if (!text) throw new Error('Gemini returned an empty reply.');
+  return text;
 }
 
-async function addHolidayToGoogleCalendar(db: any, userId: number, holiday: any) {
-  const existing = await db.get(
-    'SELECT event_id, calendar_id FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?',
-    [userId, holiday.id]
-  );
-  if (existing?.event_id) {
-    return { status: 'already' as const, eventId: existing.event_id as string };
-  }
+app.post('/api/stations/:id/attractions/chat', authenticateToken, blockGuests, async (req: any, res: any) => {
+  const stationId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(stationId)) return res.status(400).json({ error: 'Invalid station id.' });
 
-  const tokenRow = await db.get(
-    'SELECT calendar_id FROM UserGoogleCalendarTokens WHERE user_id = ?',
-    [userId]
-  );
-  if (!tokenRow) throw new Error('calendar_not_connected');
-
-  const accessToken = await googleAccessTokenForUser(db, userId);
-  if (!accessToken) throw new Error('calendar_not_connected');
-
-  const calendarId = tokenRow.calendar_id || 'primary';
-  const eventId = await createGoogleCalendarEvent(accessToken, calendarId, holiday);
-  await db.run(
-    `INSERT INTO UserGoogleCalendarEvents (user_id, holiday_id, calendar_id, event_id)
-     VALUES (?, ?, ?, ?)`,
-    [userId, holiday.id, calendarId, eventId]
-  );
-  return { status: 'created' as const, eventId };
-}
-
-app.post('/api/calendar/google/connect', authenticateToken, blockGuests, async (req: any, res) => {
-  const refreshToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token.trim() : '';
-  if (!refreshToken) {
-    return res.status(400).json({
-      error:
-        'Google did not return a refresh token. Reconnect and choose "Allow" on the Google consent screen.',
-      code: 'missing_refresh_token',
-    });
-  }
+  const category = normaliseCategory(req.body?.category ?? req.query.category);
+  const message = String(req.body?.message || '').trim().slice(0, 800);
+  const lang = String(req.body?.lang || req.query.lang || 'en').toLowerCase() === 'bm' ? 'bm' : 'en';
+  const history = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
 
   try {
-    const db = await getDB();
-    const expiresIn = Number(req.body?.expires_in) || 3500;
-    const expiresAt = req.body?.access_token
-      ? new Date(Date.now() + expiresIn * 1000).toISOString()
-      : null;
+    const loaded = await loadStationAttractions({
+      stationId,
+      category,
+      radiusKm: ATTRACTION_CHAT_RADIUS_KM,
+      limit: 10,
+      requireDistance: true,
+    });
+    if (!loaded) return res.status(404).json({ error: 'Station not found.' });
 
-    await db.run(
-      `INSERT INTO UserGoogleCalendarTokens
-         (user_id, google_email, refresh_token, access_token, access_token_expires_at, scope, calendar_id)
-       VALUES (?, ?, ?, ?, ?, ?, 'primary')
-       ON CONFLICT (user_id) DO UPDATE SET
-         google_email = EXCLUDED.google_email,
-         refresh_token = EXCLUDED.refresh_token,
-         access_token = EXCLUDED.access_token,
-         access_token_expires_at = EXCLUDED.access_token_expires_at,
-         scope = EXCLUDED.scope,
-         updated_at = CURRENT_TIMESTAMP`,
-      [
-        req.user.id,
-        req.body?.google_email || null,
-        refreshToken,
-        req.body?.access_token || null,
-        expiresAt,
-        req.body?.scope || 'calendar.events',
-      ]
-    );
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
+    let reply = '';
+    let source: 'gemini' | 'fallback' = 'fallback';
 
-    res.json({ ok: true, connected: true });
+    if (apiKey) {
+      try {
+        reply = await generateAttractionChatReply({
+          apiKey,
+          station: loaded.station,
+          category: loaded.category,
+          places: loaded.attractions,
+          message,
+          history,
+          lang,
+        });
+        source = 'gemini';
+      } catch (error) {
+        console.error('Attraction chat Gemini error:', error);
+      }
+    }
+    if (!reply) reply = buildAttractionChatFallback(loaded.station, loaded.attractions, lang);
+
+    res.json({
+      station: {
+        id: loaded.station.id,
+        name: loaded.station.name,
+        state: loaded.station.state,
+      },
+      category: loaded.category,
+      radiusKm: ATTRACTION_CHAT_RADIUS_KM,
+      attractions: loaded.attractions,
+      reply,
+      source,
+      aiConfigured: Boolean(apiKey),
+    });
   } catch (error) {
-    console.error('Google Calendar connect error:', error);
+    console.error('Attraction chat error:', error);
     res.status(500).json({
-      error: 'Could not save the Google Calendar connection. Run supabase_migration_google_calendar.sql first.',
+      error: 'Failed to talk to the travel assistant.',
+      error_bm: 'Gagal berhubung dengan pembantu perjalanan.',
     });
   }
 });
 
-app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (req: any, res) => {
+// ==========================================
+// GOOGLE CALENDAR (read-only holiday sync)
+// ------------------------------------------
+// The Holidays table remains the source of truth for the prediction model.
+// These routes only pull Malaysian holiday dates from Google's public calendar
+// into that table. Nothing is ever written to a user's Google Calendar and no
+// OAuth consent screen is involved.
+// ==========================================
+
+app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (_req: any, res) => {
   try {
     const db = await getDB();
-    const row = await db.get(
-      `SELECT google_email, calendar_id, connected_at, updated_at
-       FROM UserGoogleCalendarTokens WHERE user_id = ?`,
-      [req.user.id]
-    );
-    const events = await db.get(
-      'SELECT COUNT(*) AS count FROM UserGoogleCalendarEvents WHERE user_id = ?',
-      [req.user.id]
+    const year = new Date().getFullYear();
+    const count = await db.get(
+      "SELECT COUNT(*) AS count FROM Holidays WHERE source = 'google' AND date LIKE ?",
+      [`${year}-%`]
     );
     res.json({
-      connected: Boolean(row),
-      googleEmail: row?.google_email || null,
-      calendarId: row?.calendar_id || 'primary',
-      connectedAt: row?.connected_at || null,
-      eventsAdded: Number(events?.count) || 0,
-      serverConfigured: Boolean(googleCalendarCredentials()),
+      configured: Boolean(googleCalendarApiKey()),
+      source: 'google',
+      calendarId: GOOGLE_HOLIDAY_CALENDAR_ID,
+      holidayCount: Number(count?.count) || 0,
+      year,
     });
   } catch (error) {
     console.error('Google Calendar status error:', error);
-    res.status(500).json({ error: 'Could not read the Google Calendar connection.' });
+    res.status(500).json({ error: 'Could not read the Google Calendar status.' });
   }
 });
 
-app.post('/api/calendar/google/disconnect', authenticateToken, blockGuests, async (req: any, res) => {
-  try {
-    const db = await getDB();
-    await db.run('DELETE FROM UserGoogleCalendarEvents WHERE user_id = ?', [req.user.id]);
-    await db.run('DELETE FROM UserGoogleCalendarTokens WHERE user_id = ?', [req.user.id]);
-    res.json({ ok: true, connected: false });
-  } catch (error) {
-    console.error('Google Calendar disconnect error:', error);
-    res.status(500).json({ error: 'Could not disconnect Google Calendar.' });
-  }
-});
-
-app.post('/api/calendar/google/holidays/:id', authenticateToken, blockGuests, async (req: any, res) => {
-  const holidayId = parseInt(req.params.id, 10);
-  if (!Number.isFinite(holidayId)) return res.status(400).json({ error: 'Invalid holiday id.' });
+// Read Malaysian public holidays FROM Google Calendar into the app database.
+// This replaces the old write-back flow: nothing is added to a user's calendar.
+app.post('/api/calendar/google/sync-holidays', authenticateToken, blockGuests, async (req: any, res) => {
+  const year = parseInt(String(req.body?.year || new Date().getFullYear()), 10);
+  if (!Number.isFinite(year)) return res.status(400).json({ error: 'Invalid year.' });
 
   try {
-    const db = await getDB();
-    const holiday = await db.get('SELECT id, name, date FROM Holidays WHERE id = ?', [holidayId]);
-    if (!holiday) return res.status(404).json({ error: 'Holiday not found.' });
-
-    const result = await addHolidayToGoogleCalendar(db, req.user.id, holiday);
-    res.json({ ok: true, ...result });
-  } catch (error: any) {
-    if (error?.message === 'calendar_not_connected') {
-      return res.status(409).json({
-        error: 'Connect Google Calendar first, then try again.',
-        code: 'calendar_not_connected',
+    const result = await syncGoogleHolidays(year);
+    if (!result.configured) {
+      return res.status(503).json({
+        error: 'Google Calendar sync is not configured. Set GOOGLE_CALENDAR_API_KEY on the server.',
+        configured: false,
       });
     }
-    console.error('Google Calendar add error:', error);
-    res.status(502).json({ error: error?.message || 'Google Calendar could not add this holiday.' });
-  }
-});
-
-app.post('/api/calendar/google/sync-holidays', authenticateToken, blockGuests, async (req: any, res) => {
-  try {
-    const db = await getDB();
-    const today = new Date().toISOString().slice(0, 10);
-    const holidays = await db.all(
-      'SELECT id, name, date FROM Holidays WHERE date >= ? ORDER BY date ASC LIMIT 60',
-      [today]
-    );
-
-    let created = 0;
-    let already = 0;
-    const failed: string[] = [];
-    for (const holiday of holidays) {
-      try {
-        const result = await addHolidayToGoogleCalendar(db, req.user.id, holiday);
-        if (result.status === 'created') created += 1;
-        else already += 1;
-      } catch (error: any) {
-        if (error?.message === 'calendar_not_connected') {
-          return res.status(409).json({
-            error: 'Connect Google Calendar first, then try again.',
-            code: 'calendar_not_connected',
-          });
-        }
-        failed.push(holiday.name);
-      }
-    }
-
-    res.json({ ok: true, created, already, failed, total: holidays.length });
-  } catch (error) {
-    console.error('Google Calendar sync error:', error);
-    res.status(500).json({ error: 'Could not sync holidays to Google Calendar.' });
-  }
-});
-
-app.delete('/api/calendar/google/holidays/:id', authenticateToken, blockGuests, async (req: any, res) => {
-  const holidayId = parseInt(req.params.id, 10);
-  if (!Number.isFinite(holidayId)) return res.status(400).json({ error: 'Invalid holiday id.' });
-
-  try {
-    const db = await getDB();
-    const mapping = await db.get(
-      'SELECT event_id, calendar_id FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?',
-      [req.user.id, holidayId]
-    );
-    if (!mapping?.event_id) return res.json({ ok: true, removed: false });
-
-    const accessToken = await googleAccessTokenForUser(db, req.user.id);
-    if (accessToken) {
-      const calendarId = mapping.calendar_id || 'primary';
-      const deleteRes = await fetch(
-        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(mapping.event_id)}`,
-        { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } }
-      );
-      // 404/410 means it is already gone; both are fine.
-      if (!deleteRes.ok && deleteRes.status !== 404 && deleteRes.status !== 410) {
-        const payload: any = await deleteRes.json().catch(() => ({}));
-        throw new Error(payload?.error?.message || 'Google Calendar could not remove the event.');
-      }
-    }
-
-    await db.run('DELETE FROM UserGoogleCalendarEvents WHERE user_id = ? AND holiday_id = ?', [
-      req.user.id,
-      holidayId,
-    ]);
-    res.json({ ok: true, removed: true });
+    googleHolidaySyncCache.set(year, { at: Date.now(), result });
+    res.json({ ok: true, ...result });
   } catch (error: any) {
-    console.error('Google Calendar remove error:', error);
-    res.status(502).json({ error: error?.message || 'Could not remove the event from Google Calendar.' });
+    console.error('Google holiday sync error:', error);
+    res.status(502).json({ error: error?.message || 'Google Calendar could not be read.' });
   }
 });
 

@@ -8,8 +8,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import DemandInsight from './DemandInsight.tsx';
-import StationAttractions from './StationAttractions.tsx';
-import TravelRecommendations from './TravelRecommendations.tsx';
+import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
 
 interface PassengerViewProps {
@@ -786,6 +785,18 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                       {'Start New Query'}
                     </button>
                   </div>
+
+                  {/* Gemini nearby explorer, scoped to 10 km from the chosen station */}
+                  <div className="mt-6">
+                    <AttractionChat
+                      stations={stations}
+                      token={token}
+                      lang="en"
+                      isGuest={isGuest}
+                      onRequestLogin={onRequestLogin}
+                      defaultStationName={stations.find((s) => s.id === parseInt(destId))?.name}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -844,22 +855,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                   )}
                 </div>
               </div>
-
-              {/* Nearby attractions: click a station to explore */}
-              <StationAttractions stations={stations} token={token} lang="en" />
             </div>
-          </div>
-        )}
-
-        {activeTab === 'search' && (
-          <div className="mt-8">
-            <TravelRecommendations
-              stations={stations}
-              token={token}
-              lang="en"
-              isGuest={isGuest}
-              onRequestLogin={onRequestLogin}
-            />
           </div>
         )}
 
@@ -1283,10 +1279,10 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
               </div>
             )}
 
-            {/* Connect Google Calendar and push holidays into the user's calendar */}
+            {/* Sync Malaysian holidays from Google Calendar (read-only) */}
             {!isGuest && (
               <div className="mb-8">
-                <GoogleCalendarCard token={token} holidays={holidays} lang="en" />
+                <GoogleCalendarCard token={token} lang="en" />
               </div>
             )}
 

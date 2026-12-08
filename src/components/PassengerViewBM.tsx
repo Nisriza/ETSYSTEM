@@ -7,8 +7,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import DemandInsight from './DemandInsight.tsx';
-import StationAttractions from './StationAttractions.tsx';
-import TravelRecommendations from './TravelRecommendations.tsx';
+import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
 
 interface PassengerViewProps {
@@ -785,6 +784,18 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                       {'Mulakan Pertanyaan Baru'}
                     </button>
                   </div>
+
+                  {/* Penjelajah AI berdekatan, dalam 10 km dari stesen pilihan */}
+                  <div className="mt-6">
+                    <AttractionChat
+                      stations={stations}
+                      token={token}
+                      lang="bm"
+                      isGuest={isGuest}
+                      onRequestLogin={onRequestLogin}
+                      defaultStationName={stations.find((s) => s.id === parseInt(destId))?.name}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -843,22 +854,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                   )}
                 </div>
               </div>
-
-              {/* Tarikan berdekatan: tekan stesen untuk meneroka */}
-              <StationAttractions stations={stations} token={token} lang="bm" />
             </div>
-          </div>
-        )}
-
-        {activeTab === 'search' && (
-          <div className="mt-8">
-            <TravelRecommendations
-              stations={stations}
-              token={token}
-              lang="bm"
-              isGuest={isGuest}
-              onRequestLogin={onRequestLogin}
-            />
           </div>
         )}
 
@@ -1282,10 +1278,10 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
               </div>
             )}
 
-            {/* Sambung Google Calendar dan tambah cuti ke kalendar pengguna */}
+            {/* Segerakkan cuti Malaysia daripada Google Calendar (baca sahaja) */}
             {!isGuest && (
               <div className="mb-8">
-                <GoogleCalendarCard token={token} holidays={holidays} lang="bm" />
+                <GoogleCalendarCard token={token} lang="bm" />
               </div>
             )}
 
