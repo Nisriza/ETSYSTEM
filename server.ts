@@ -108,6 +108,31 @@ app.use((req: any, res: any, next: any) => {
 app.use(express.json({ limit: '500mb' }));
 app.use(express.urlencoded({ limit: '500mb', extended: true }));
 
+/**
+ * Deployments have shipped with `.env.example` placeholders copied into the
+ * host's environment. Ignore those values so a real key with the newer
+ * Supabase name is never masked by a stale placeholder with the legacy name.
+ */
+function isPlaceholderValue(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  return (
+    !v ||
+    v.includes('your-project.supabase.co') ||
+    v === 'your-anon-key' ||
+    v === 'your-service-role-key' ||
+    v.startsWith('your-') ||
+    v.includes('example.com')
+  );
+}
+
+function firstRealValue(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = (value || '').trim();
+    if (trimmed && !isPlaceholderValue(trimmed)) return trimmed;
+  }
+  return '';
+}
+
 // ==========================================
 // STATELESS SESSIONS
 // ------------------------------------------
@@ -117,10 +142,11 @@ app.use(express.urlencoded({ limit: '500mb', extended: true }));
 // and still checks the database for the user's current status.
 // ==========================================
 const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SECRET_KEY ||
-  'ets-local-development-secret';
+  firstRealValue(
+    process.env.SESSION_SECRET,
+    process.env.SUPABASE_SECRET_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY
+  ) || 'ets-local-development-secret';
 
 interface SessionUser {
   id: number;
@@ -416,24 +442,23 @@ app.post('/api/auth/logout', (req, res) => {
 // ==========================================
 
 function supabaseProjectUrl(): string {
-  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  return firstRealValue(process.env.SUPABASE_URL, process.env.VITE_SUPABASE_URL).replace(/\/$/, '');
 }
 
 // Supabase supports two key naming schemes: the legacy anon/service_role keys
 // and the newer publishable/secret keys. Accept either so a deployment only
 // needs whichever pair the Supabase dashboard currently shows.
 function supabasePublishableKey(): string {
-  return (
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    ''
-  ).trim();
+  return firstRealValue(
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  );
 }
 
 function supabaseSecretKey(): string {
-  return (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  return firstRealValue(process.env.SUPABASE_SECRET_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
 function supabaseApiKey(): string {
@@ -449,27 +474,13 @@ app.get('/api/health', (_req, res) => {
 });
 
 // Public runtime config for the browser. Hosting the public Supabase URL and
-// anon key here means the SPA still gets Google sign-in when Vercel was built
-// without the VITE_SUPABASE_* variables. Never expose the service-role key.
-function isPlaceholderSupabaseValue(value: string): boolean {
-  const v = value.toLowerCase();
-  return (
-    !v ||
-    v.includes('your-project.supabase.co') ||
-    v === 'your-anon-key' ||
-    v.startsWith('your-') ||
-    v.includes('example.com')
-  );
-}
-
+// publishable key here means the SPA still gets Google sign-in when Vercel was
+// built without the VITE_SUPABASE_* variables. Never expose the secret key.
 app.get('/api/auth/config', (_req, res) => {
-  // Deployments have shipped with `.env.example` placeholders copied into the
-  // host's environment. Treat those as absent so the browser shows a precise
-  // "not configured" message instead of pointing Supabase at a fake host.
-  const rawUrl = supabaseProjectUrl();
-  const rawAnonKey = supabasePublishableKey();
-  const supabaseUrl = isPlaceholderSupabaseValue(rawUrl) ? '' : rawUrl;
-  const supabaseAnonKey = isPlaceholderSupabaseValue(rawAnonKey) ? '' : rawAnonKey;
+  // The helpers ignore `.env.example` placeholders, so the browser never gets
+  // pointed at a fake Supabase host and shows a precise "not configured" state.
+  const supabaseUrl = supabaseProjectUrl();
+  const supabaseAnonKey = supabasePublishableKey();
 
   res.setHeader('Cache-Control', 'no-store');
   res.json({

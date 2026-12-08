@@ -100,12 +100,38 @@ function createSupabaseAdapter(supabase: SupabaseClient): AppDatabase {
 
 let dbInstance: AppDatabase | null = null;
 
+/** Ignore `.env.example` values that were copied into the host environment. */
+function isPlaceholderEnv(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  return (
+    !v ||
+    v.includes('your-project.supabase.co') ||
+    v === 'your-anon-key' ||
+    v === 'your-service-role-key' ||
+    v.startsWith('your-') ||
+    v.includes('example.com')
+  );
+}
+
+function firstRealEnv(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = (value || '').trim();
+    if (trimmed && !isPlaceholderEnv(trimmed)) return trimmed;
+  }
+  return '';
+}
+
 export async function getDB(): Promise<AppDatabase> {
   if (dbInstance) return dbInstance;
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  const supabaseUrl = firstRealEnv(
+    process.env.SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL
+  );
+  const supabaseKey = firstRealEnv(
+    process.env.SUPABASE_SECRET_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error(
