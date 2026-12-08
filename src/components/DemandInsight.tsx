@@ -62,8 +62,9 @@ interface DemandInsightProps {
  */
 export default function DemandInsight({ level, predicted, lang }: DemandInsightProps) {
   const c = COPY[lang];
-  const idx = levelIndex(level);
-  const colors = LEVEL_COLORS[level];
+  const safeLevel: DemandLevel = LEVEL_COLORS[level] ? level : 'Low';
+  const idx = levelIndex(safeLevel);
+  const colors = LEVEL_COLORS[safeLevel];
   const [showHow, setShowHow] = useState(false);
 
   return (
@@ -114,7 +115,7 @@ export default function DemandInsight({ level, predicted, lang }: DemandInsightP
       {/* What this means */}
       <div className="mt-3 rounded-xl bg-white/70 border border-white/80 p-3">
         <p className={`text-[10px] font-extrabold uppercase tracking-widest ${colors.text}`}>{c.meaningTitle}</p>
-        <p className="text-xs text-slate-700 mt-1 leading-relaxed">{c.meaning[level]}</p>
+        <p className="text-xs text-slate-700 mt-1 leading-relaxed">{c.meaning[safeLevel]}</p>
       </div>
 
       {/* How is this predicted? */}

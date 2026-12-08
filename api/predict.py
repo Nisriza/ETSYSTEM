@@ -158,9 +158,41 @@ def run_prediction(payload):
         prediction = 0.0
         std = 0.0
 
+    predicted = max(10, int(round(float(prediction))))
+    if predicted <= 50:
+        demand_level = 'Low'
+    elif predicted <= 100:
+        demand_level = 'Medium'
+    elif predicted <= 250:
+        demand_level = 'High'
+    else:
+        demand_level = 'Very High'
+
+    # Match the shape returned by the Express route in server.ts so the
+    # dashboard can render the result card without any client-side guessing.
     return {
-        'predictedRidership': max(10, int(round(float(prediction)))),
+        'origin': origin,
+        'destination': destination,
+        'date': dt.strftime('%d/%m/%Y'),
+        'time': str(payload.get('time') or ''),
+        'predictedRidership': predicted,
+        'demandLevel': demand_level,
         'std': round(std, 2),
+        'confidenceStd': round(std, 2),
+    }
+
+
+def _error_result(payload, message):
+    return {
+        'origin': str(payload.get('origin') or ''),
+        'destination': str(payload.get('destination') or ''),
+        'date': str(payload.get('date') or ''),
+        'time': str(payload.get('time') or ''),
+        'predictedRidership': 1,
+        'demandLevel': 'Low',
+        'std': 0,
+        'confidenceStd': 0,
+        'error': message,
     }
 
 
@@ -184,12 +216,12 @@ class handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length) if length else b'{}'
             payload = json.loads(raw.decode('utf-8') or '{}')
             if not _model_available():
-                result = {'predictedRidership': 1, 'error': 'Model files are missing.'}
+                result = _error_result(payload, 'Model files are missing.')
             else:
                 result = run_prediction(payload)
             status = 200
         except Exception as exc:  # keep the Node caller's fallback path working
-            result = {'predictedRidership': 1, 'error': str(exc)}
+            result = _error_result({}, str(exc))
             status = 200
         _send(self, status, result)
 
