@@ -115,7 +115,14 @@ function isPlaceholderEnv(value: string): boolean {
 
 function firstRealEnv(...values: Array<string | undefined>): string {
   for (const value of values) {
-    const trimmed = (value || '').trim();
+    let trimmed = (value || '').trim();
+    if (
+      trimmed.length >= 2 &&
+      ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'")))
+    ) {
+      trimmed = trimmed.slice(1, -1).trim();
+    }
     if (trimmed && !isPlaceholderEnv(trimmed)) return trimmed;
   }
   return '';
