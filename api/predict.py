@@ -3,37 +3,102 @@
 Route: POST /api/predict
 
 The Node/Express function cannot spawn a Python child process on Vercel, so
-prediction moved into its own Python function. It reuses the exact same model
-and feature engineering as ml/predict.py, but keeps the model loaded in memory
-between warm invocations to avoid re-reading the 143 MB pickle every time.
+prediction moved into its own Python function.
+
+Vercel caps a Python function bundle at 225 MB. scikit-learn imports SciPy
+(~200 MB on Linux), so this function deliberately uses only the Python standard
+library: the RandomForest is exported by ``ml/export_forest.py`` to
+``ml/model_forest.bin.gz`` and walked directly. Feature names live in
+``ml/model_columns.json``. Cold start reads ~12 MB instead of a 143 MB pickle.
 """
 
+import gzip
 import json
+import math
 import os
 import re
+import struct
+import sys
+from array import array
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 
-import joblib
-import numpy as np
-import pandas as pd
+_MAGIC = b'ETSFORST'
+_VERSION = 1
 
-# Vercel's working directory is the project base. Resolving from __file__ also
-# makes the function work when invoked directly during local testing.
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_MODEL_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model.pkl')
-_COLS_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_cols.pkl')
+_FOREST_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_forest.bin.gz')
+_COLUMNS_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_columns.json')
 
-_model = None
-_model_cols = None
+_forest = None
+_columns = None
+_column_index = None
 
 
-def _load_model():
-    global _model, _model_cols
-    if _model is None:
-        _model = joblib.load(_MODEL_PATH)
-        _model_cols = joblib.load(_COLS_PATH)
-    return _model, _model_cols
+def _read_array(data, offset, typecode, count):
+    arr = array(typecode)
+    width = arr.itemsize
+    arr.frombytes(data[offset:offset + width * count])
+    if sys.byteorder == 'big' and width > 1:
+        arr.byteswap()
+    return arr, offset + width * count
+
+
+def _load_forest():
+    global _forest, _columns, _column_index
+    if _forest is not None:
+        return _forest, _columns, _column_index
+
+    with gzip.open(_FOREST_PATH, 'rb') as handle:
+        data = handle.read()
+
+    if data[:8] != _MAGIC:
+        raise ValueError('Unsupported model file')
+    version, n_trees, n_features, n_nodes = struct.unpack_from('<IIII', data, 8)
+    if version != _VERSION:
+        raise ValueError(f'Unsupported model version {version}')
+
+    offset = 24
+    offsets, offset = _read_array(data, offset, 'i', n_trees)
+    features, offset = _read_array(data, offset, 'h', n_nodes)
+    thresholds, offset = _read_array(data, offset, 'd', n_nodes)
+    lefts, offset = _read_array(data, offset, 'i', n_nodes)
+    rights, offset = _read_array(data, offset, 'i', n_nodes)
+    values, offset = _read_array(data, offset, 'f', n_nodes)
+
+    with open(_COLUMNS_PATH, 'r', encoding='utf-8') as handle:
+        columns = json.load(handle)
+    if len(columns) != n_features:
+        raise ValueError('Column list does not match model feature count')
+
+    _forest = {
+        'offsets': offsets,
+        'features': features,
+        'thresholds': thresholds,
+        'lefts': lefts,
+        'rights': rights,
+        'values': values,
+    }
+    _columns = columns
+    _column_index = {name: i for i, name in enumerate(columns)}
+    return _forest, _columns, _column_index
+
+
+def _predict_tree(forest, start, row):
+    features = forest['features']
+    thresholds = forest['thresholds']
+    lefts = forest['lefts']
+    rights = forest['rights']
+    values = forest['values']
+    index = start
+    while True:
+        left = lefts[index]
+        if left < 0:
+            return values[index]
+        if row[features[index]] <= thresholds[index]:
+            index = left
+        else:
+            index = rights[index]
 
 
 def _parse_date(value):
@@ -56,7 +121,7 @@ def _parse_hour(value):
 
 
 def run_prediction(payload):
-    model, cols = _load_model()
+    forest, columns, column_index = _load_forest()
 
     origin = str(payload.get('origin') or '')
     destination = str(payload.get('destination') or '')
@@ -64,27 +129,33 @@ def run_prediction(payload):
 
     dt = _parse_date(payload.get('date')) or datetime.now()
     day_of_week = int(dt.weekday())
+    hour = _parse_hour(payload.get('time'))
 
-    row = {col: 0 for col in cols}
-    row['day_of_week'] = day_of_week
-    row['is_weekend'] = 1 if day_of_week in (5, 6) else 0
-    row['hour'] = _parse_hour(payload.get('time'))
-    row['is_holiday'] = is_holiday
-
+    row = [0.0] * len(columns)
+    if 'day_of_week' in column_index:
+        row[column_index['day_of_week']] = float(day_of_week)
+    if 'is_weekend' in column_index:
+        row[column_index['is_weekend']] = 1.0 if day_of_week in (5, 6) else 0.0
+    if 'hour' in column_index:
+        row[column_index['hour']] = float(hour)
+    if 'is_holiday' in column_index:
+        row[column_index['is_holiday']] = float(is_holiday)
     origin_col = 'orig_' + origin
     destination_col = 'dest_' + destination
-    if origin_col in row:
-        row[origin_col] = 1
-    if destination_col in row:
-        row[destination_col] = 1
+    if origin_col in column_index:
+        row[column_index[origin_col]] = 1.0
+    if destination_col in column_index:
+        row[column_index[destination_col]] = 1.0
 
-    frame = pd.DataFrame([row], columns=cols)
-    prediction = model.predict(frame)[0]
-
-    try:
-        tree_predictions = [float(tree.predict(frame)[0]) for tree in model.estimators_]
-        std = float(np.std(tree_predictions)) if tree_predictions else 0.0
-    except Exception:
+    tree_predictions = [
+        _predict_tree(forest, start, row) for start in forest['offsets']
+    ]
+    if tree_predictions:
+        prediction = sum(tree_predictions) / len(tree_predictions)
+        variance = sum((p - prediction) ** 2 for p in tree_predictions) / len(tree_predictions)
+        std = math.sqrt(variance)
+    else:
+        prediction = 0.0
         std = 0.0
 
     return {
@@ -102,13 +173,17 @@ def _send(handler, status, payload):
     handler.wfile.write(body)
 
 
+def _model_available():
+    return os.path.exists(_FOREST_PATH) and os.path.exists(_COLUMNS_PATH)
+
+
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get('Content-Length') or 0)
             raw = self.rfile.read(length) if length else b'{}'
             payload = json.loads(raw.decode('utf-8') or '{}')
-            if not os.path.exists(_MODEL_PATH) or not os.path.exists(_COLS_PATH):
+            if not _model_available():
                 result = {'predictedRidership': 1, 'error': 'Model files are missing.'}
             else:
                 result = run_prediction(payload)
@@ -121,7 +196,7 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         _send(self, 200, {
             'ok': True,
-            'modelAvailable': os.path.exists(_MODEL_PATH) and os.path.exists(_COLS_PATH),
+            'modelAvailable': _model_available(),
         })
 
     def log_message(self, fmt, *args):

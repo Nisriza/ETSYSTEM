@@ -1,4 +1,5 @@
 import sqlite3
+import gzip
 import pandas as pd
 import numpy as np
 import json
@@ -264,10 +265,27 @@ def train_model():
 
     write_progress(90, "Saving model...")
 
-    model_path = os.path.join(os.path.dirname(__file__), 'model.pkl')
-    cols_path = os.path.join(os.path.dirname(__file__), 'model_cols.pkl')
-    joblib.dump(model, model_path)
+    # Commit gzip-compressed: ~150 MB raw becomes ~38 MB, below Vercel's 100 MB
+    # per-file upload limit. predict.py inflates it in memory at cold start.
+    ml_dir = os.path.dirname(__file__)
+    model_path = os.path.join(ml_dir, 'model.pkl.gz')
+    cols_path = os.path.join(ml_dir, 'model_cols.pkl')
+    with gzip.open(model_path, 'wb') as handle:
+        joblib.dump(model, handle)
     joblib.dump(list(X.columns), cols_path)
+
+    # Also export a dependency-free copy of the forest for the Vercel Python
+    # function. scikit-learn/SciPy cannot fit under Vercel's 225 MB function
+    # limit, so api/predict.py walks this binary using only the stdlib.
+    try:
+        ml_abs = os.path.dirname(os.path.abspath(__file__))
+        if ml_abs not in sys.path:
+            sys.path.insert(0, ml_abs)
+        from export_forest import export_forest
+        forest_path = export_forest(model, ml_abs)
+        write_progress(91, f"Exported dependency-free forest to {os.path.basename(forest_path)}.")
+    except Exception as exc:
+        write_progress(91, f"Forest export skipped: {exc}")
 
     # Per-date forecast built from the same training data, rewritten on every run.
     write_progress(92, "Building per-date demand predictions...")

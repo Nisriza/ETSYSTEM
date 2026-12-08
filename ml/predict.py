@@ -1,5 +1,6 @@
 import sys
 import re
+import gzip
 import pandas as pd
 import numpy as np
 import joblib
@@ -33,14 +34,23 @@ def predict():
         time_str = sys.argv[4]
         is_holiday = int(sys.argv[5])
 
-        model_path = os.path.join(os.path.dirname(__file__), 'model.pkl')
-        cols_path = os.path.join(os.path.dirname(__file__), 'model_cols.pkl')
+        ml_dir = os.path.dirname(__file__)
+        # The committed model is gzip-compressed to stay under Vercel's 100 MB
+        # per-file upload limit; older local checkouts may still have model.pkl.
+        model_path = os.path.join(ml_dir, 'model.pkl.gz')
+        if not os.path.exists(model_path):
+            model_path = os.path.join(ml_dir, 'model.pkl')
+        cols_path = os.path.join(ml_dir, 'model_cols.pkl')
 
         if not os.path.exists(model_path) or not os.path.exists(cols_path):
             print(json.dumps({"predictedRidership": 1})) # Fallback if untrained
             sys.exit(0)
 
-        model = joblib.load(model_path)
+        if model_path.endswith('.gz'):
+            with gzip.open(model_path, 'rb') as handle:
+                model = joblib.load(handle)
+        else:
+            model = joblib.load(model_path)
         model_cols = joblib.load(cols_path)
 
         # Feature extraction

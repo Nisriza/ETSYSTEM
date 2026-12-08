@@ -14,6 +14,12 @@ export interface Station {
   id: number;
   name: string;
   state?: string;
+  ets_only?: boolean;
+  ktmb_name?: string | null;
+  corridor_order?: number | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  active?: boolean;
 }
 
 export interface SavedTrip {

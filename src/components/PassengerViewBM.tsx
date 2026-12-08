@@ -8,15 +8,18 @@ import {
 import { apiFetch } from '../lib/api.ts';
 import DemandInsight from './DemandInsight.tsx';
 import StationAttractions from './StationAttractions.tsx';
+import TravelRecommendations from './TravelRecommendations.tsx';
+import GoogleCalendarCard from './GoogleCalendarCard.tsx';
 
 interface PassengerViewProps {
   user: User;
   token: string;
+  onRequestLogin?: () => void;
 }
 
 type TabType = 'search' | 'trips' | 'feedback' | 'recommendations' | 'profile';
 
-export default function PassengerViewBM({ user, token }: PassengerViewProps) {
+export default function PassengerViewBM({ user, token, onRequestLogin }: PassengerViewProps) {
   const isGuest = user.role === 'guest';
   const [activeTab, setActiveTab] = useState<TabType>('search');
   const [stations, setStations] = useState<Station[]>([]);
@@ -847,6 +850,18 @@ export default function PassengerViewBM({ user, token }: PassengerViewProps) {
           </div>
         )}
 
+        {activeTab === 'search' && (
+          <div className="mt-8">
+            <TravelRecommendations
+              stations={stations}
+              token={token}
+              lang="bm"
+              isGuest={isGuest}
+              onRequestLogin={onRequestLogin}
+            />
+          </div>
+        )}
+
         {/* ==================== Note Option Modal ==================== */}
         {showNoteModal && (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1264,6 +1279,13 @@ export default function PassengerViewBM({ user, token }: PassengerViewProps) {
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {/* Sambung Google Calendar dan tambah cuti ke kalendar pengguna */}
+            {!isGuest && (
+              <div className="mb-8">
+                <GoogleCalendarCard token={token} holidays={holidays} lang="bm" />
               </div>
             )}
 

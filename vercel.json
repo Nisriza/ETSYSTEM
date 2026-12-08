@@ -1,19 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npx vite build",
+  "buildCommand": "npx vite build && npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=server.bundle.cjs",
   "outputDirectory": "dist",
   "functions": {
     "api/*.ts": {
       "maxDuration": 30,
-      "excludeFiles": "{ml/**,train/**,historical/**,dist/**,public/**}"
+      "includeFiles": "server.bundle.cjs",
+      "excludeFiles": "{ml/**,train/**,historical/**,public/**,dist/**}"
     },
     "api/*.py": {
       "maxDuration": 60,
-      "excludeFiles": "{train/**,historical/**,dist/**,public/**,node_modules/**}"
+      "excludeFiles": "{train/**,historical/**,dist/**,public/**,node_modules/**,ml/model.pkl,ml/model.pkl.gz,ml/model_daily.pkl,ml/model_cols.pkl,ml/model_metadata.json,ml/predictions_by_date.csv,ml/predict.py,ml/train.py,ml/export_forest.py,ml/__pycache__/**}"
     }
   },
   "rewrites": [
+    {
+      "source": "/api/((?!predict(?:/|$)).+)",
+      "destination": "/api?__path=$1"
+    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"

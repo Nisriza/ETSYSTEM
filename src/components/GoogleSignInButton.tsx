@@ -70,8 +70,7 @@ export default function GoogleSignInButton({
         result.code === 'not_configured'
           ? unavailableMessage
           : result.error || 'Google sign-in failed. Please try again.',
-      );
-    }
+      );    }
   };
 
   return (

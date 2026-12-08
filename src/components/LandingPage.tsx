@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import AuthHoverCard from './AuthHoverCard.tsx';
 import type { AuthMode } from './AuthHoverCard.tsx';
+import EtsNetworkMap from './EtsNetworkMap.tsx';
+import { ETS_STATIONS } from '../lib/etsNetwork.ts';
 import { apiFetch } from '../lib/api.ts';
 
 interface LandingPageProps {
@@ -33,19 +35,11 @@ interface Station {
 }
 
 /** Used until the public Stations endpoint answers (or when the API is asleep). */
-const FALLBACK_STATIONS: Station[] = [
-  { id: 1, name: 'Padang Besar', state: 'Perlis' },
-  { id: 4, name: 'Alor Setar', state: 'Kedah' },
-  { id: 5, name: 'Sungai Petani', state: 'Kedah' },
-  { id: 6, name: 'Butterworth', state: 'Penang' },
-  { id: 12, name: 'Taiping', state: 'Perak' },
-  { id: 14, name: 'Ipoh', state: 'Perak' },
-  { id: 20, name: 'Tanjung Malim', state: 'Perak' },
-  { id: 26, name: 'KL Sentral', state: 'Kuala Lumpur' },
-  { id: 29, name: 'Seremban', state: 'Negeri Sembilan' },
-  { id: 31, name: 'Gemas', state: 'Negeri Sembilan' },
-  { id: 36, name: 'JB Sentral', state: 'Johor' },
-];
+const FALLBACK_STATIONS: Station[] = ETS_STATIONS.map((station, index) => ({
+  id: index + 1,
+  name: station.name,
+  state: station.state,
+}));
 
 const CREDITS = [
   {
@@ -120,6 +114,7 @@ const COPY = {
     nav: {
       about: 'About ETS',
       network: 'The corridor',
+      services: 'ETS vs others',
       classes: 'Classes',
       onboard: 'On board',
       predict: 'How it works',
@@ -136,8 +131,8 @@ const COPY = {
       registerLink: 'New here? Create an account',
       credit: 'Photo: philip.mallis · CC BY-SA 2.0',
       stats: [
-        ['36', 'ETS stations in the system'],
-        ['3', 'service classes covered'],
+        ['44', 'ETS stops on the corridor'],
+        ['5', 'ETS-only stations'],
         ['1 min', 'to a demand forecast'],
       ],
     },
@@ -157,15 +152,30 @@ const COPY = {
     },
     network: {
       eyebrow: 'The corridor',
-      title: 'One line, thirty-six stations',
-      body: 'From Padang Besar at the Thai border to JB Sentral in the south, the ETS corridor runs down the west coast of Peninsular Malaysia. These are the major stops.',
-      footnote: 'Station list loaded from the system’s Stations table. Major stops are shown here.',
+      title: 'One corridor, forty-four ETS stops',
+      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. The map shows every stop. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
+      footnote:
+        'Stations and direct connections follow KTMB’s ETS timetable effective 1 June 2026. The map is schematic, not to scale.',
+    },
+    services: {
+      eyebrow: 'ETS vs other KTMB services',
+      title: 'What makes ETS different',
+      body: 'KTMB runs several train products on the same west-coast corridor. They can look similar on a map, but they differ in stopping pattern, booking and the kind of journey they are built for.',
+      headers: ['Service', 'Where it runs', 'Stopping pattern', 'Booking'],
+      rows: [
+        ['ETS Platinum', 'Padang Besar – KL Sentral – JB Sentral', 'Fewest stops; fastest end to end', 'Reserved seat, advance booking'],
+        ['ETS Gold', 'The same ETS corridor', 'More stops than Platinum', 'Reserved seat'],
+        ['ETS Express', 'Selected long-distance ETS trips', 'Limited stops', 'Reserved seat'],
+        ['KTM Komuter', 'Padang Besar–Butterworth, Butterworth–Ipoh, Klang Valley', 'Frequent local stops', 'No reservation; tap in and out'],
+        ['KTM Intercity / Shuttle', 'Gemas–JB Sentral and other diesel lines', 'Varies by service', 'Reserved or limited seating'],
+      ],
+      note: 'Only ETS services are covered by this forecast. Komuter, Intercity and Shuttle services are listed to show the difference — their crowds are not predicted here.',
     },
     about: {
       eyebrow: 'About ETS',
       title: 'What the Electric Train Service is',
       p1: 'The Electric Train Service (ETS) is KTMB’s intercity electric train, running on the double-tracked west coast line. It connects the northern border at Padang Besar with Kuala Lumpur and continues south to Johor Bahru, calling at state capitals and smaller towns along the way.',
-      p2: 'Three service tiers share the line — Platinum, Gold and Silver — differing mainly in how many stations they call at and how long the journey takes. This site is an independent student project: it does not sell tickets and is not affiliated with KTMB.',
+      p2: 'Three ETS tiers share the line — Platinum, Gold and Express — differing mainly in how many stations they call at and how long the journey takes. KTM Komuter and KTM Intercity also use parts of the same corridor, but they are separate services with their own stopping patterns and tickets. This site is an independent student project: it does not sell tickets and is not affiliated with KTMB.',
       facts: [
         ['2010', 'Electric intercity service begins'],
         ['140 km/h', 'Typical line speed'],
@@ -186,14 +196,14 @@ const COPY = {
         {
           name: 'Gold',
           tone: 'gold' as const,
-          summary: 'The middle ground: more stops than Platinum, quicker than Silver.',
+          summary: 'The middle ground: more stops than Platinum, quicker than Express.',
           points: ['Moderate number of stops', 'Good for major city pairs', 'Reserved seating'],
         },
         {
-          name: 'Silver',
+          name: 'Express',
           tone: 'silver' as const,
-          summary: 'Most stops; built for shorter hops between neighbouring towns.',
-          points: ['Calls at most stations', 'Lowest fare tier', 'Short-distance travel'],
+          summary: 'Limited-stop ETS trips that fill gaps between Platinum and Gold services.',
+          points: ['Selected long-distance trips', 'Fewer stops than Gold', 'Reserved seating'],
         },
       ],
       note: 'This is a summary for context only. Schedules and fares are set by KTMB — check ktmb.com.my before travelling.',
@@ -294,6 +304,7 @@ const COPY = {
     nav: {
       about: 'Tentang ETS',
       network: 'Koridor',
+      services: 'ETS vs lain',
       classes: 'Kelas',
       onboard: 'Di dalam tren',
       predict: 'Cara ia berfungsi',
@@ -310,8 +321,8 @@ const COPY = {
       registerLink: 'Baharu di sini? Cipta akaun',
       credit: 'Foto: philip.mallis · CC BY-SA 2.0',
       stats: [
-        ['36', 'stesen ETS dalam sistem'],
-        ['3', 'kelas perkhidmatan'],
+        ['44', 'perhentian ETS di koridor'],
+        ['5', 'stesen ETS sahaja'],
         ['1 min', 'untuk satu ramalan'],
       ],
     },
@@ -331,15 +342,30 @@ const COPY = {
     },
     network: {
       eyebrow: 'Koridor',
-      title: 'Satu landasan, tiga puluh enam stesen',
-      body: 'Dari Padang Besar di sempadan Thailand hingga JB Sentral di selatan, koridor ETS menyusuri pantai barat Semenanjung Malaysia. Ini perhentian utamanya.',
-      footnote: 'Senarai stesen dimuatkan daripada jadual Stations sistem. Hanya perhentian utama dipaparkan di sini.',
+      title: 'Satu koridor, empat puluh empat perhentian ETS',
+      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Peta menunjukkan setiap perhentian. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
+      footnote:
+        'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Jun 2026. Peta ini skematik, bukan mengikut skala.',
+    },
+    services: {
+      eyebrow: 'ETS berbanding perkhidmatan KTMB lain',
+      title: 'Apa yang membezakan ETS',
+      body: 'KTMB mengendalikan beberapa produk tren di koridor pantai barat yang sama. Pada peta ia kelihatan serupa, tetapi berbeza dari segi corak perhentian, tempahan dan jenis perjalanan.',
+      headers: ['Perkhidmatan', 'Laluan', 'Corak perhentian', 'Tempahan'],
+      rows: [
+        ['ETS Platinum', 'Padang Besar – KL Sentral – JB Sentral', 'Perhentian paling sedikit; terpantas hujung ke hujung', 'Tempat duduk ditempah, tempah awal'],
+        ['ETS Gold', 'Koridor ETS yang sama', 'Lebih banyak perhentian daripada Platinum', 'Tempat duduk ditempah'],
+        ['ETS Express', 'Perjalanan ETS jarak jauh terpilih', 'Perhentian terhad', 'Tempat duduk ditempah'],
+        ['KTM Komuter', 'Padang Besar–Butterworth, Butterworth–Ipoh, Lembah Klang', 'Perhentian tempatan yang kerap', 'Tiada tempahan; tap masuk dan keluar'],
+        ['KTM Intercity / Shuttle', 'Gemas–JB Sentral dan laluan diesel lain', 'Bergantung pada perkhidmatan', 'Tempat duduk terhad atau ditempah'],
+      ],
+      note: 'Hanya perkhidmatan ETS diliputi ramalan ini. Komuter, Intercity dan Shuttle disenaraikan untuk menunjukkan perbezaan — kesesakan mereka tidak diramal di sini.',
     },
     about: {
       eyebrow: 'Tentang ETS',
       title: 'Apakah Perkhidmatan Kereta Api Elektrik',
       p1: 'Electric Train Service (ETS) ialah perkhidmatan tren elektrik antara bandar KTMB di landasan berkembar pantai barat. Ia menghubungkan sempadan utara di Padang Besar dengan Kuala Lumpur dan terus ke Johor Bahru, singgah di ibu negeri dan pekan kecil sepanjang laluan.',
-      p2: 'Tiga tahap perkhidmatan berkongsi landasan — Platinum, Gold dan Silver — berbeza terutamanya pada bilangan perhentian dan tempoh perjalanan. Laman ini projek pelajar yang bebas: ia tidak menjual tiket dan tidak bergabung dengan KTMB.',
+      p2: 'Tiga tahap ETS berkongsi landasan — Platinum, Gold dan Express — berbeza terutamanya pada bilangan perhentian dan tempoh perjalanan. KTM Komuter dan KTM Intercity juga menggunakan sebahagian koridor yang sama, tetapi ia perkhidmatan berasingan dengan corak perhentian dan tiket tersendiri. Laman ini projek pelajar yang bebas: ia tidak menjual tiket dan tidak bergabung dengan KTMB.',
       facts: [
         ['2010', 'Perkhidmatan elektrik antara bandar bermula'],
         ['140 km/j', 'Kelajuan biasa di landasan'],
@@ -360,14 +386,14 @@ const COPY = {
         {
           name: 'Gold',
           tone: 'gold' as const,
-          summary: 'Jalan tengah: lebih banyak perhentian daripada Platinum, lebih pantas daripada Silver.',
+          summary: 'Jalan tengah: lebih banyak perhentian daripada Platinum, lebih pantas daripada Express.',
           points: ['Perhentian sederhana', 'Sesuai untuk bandar utama', 'Tempat duduk ditempah'],
         },
         {
-          name: 'Silver',
+          name: 'Express',
           tone: 'silver' as const,
-          summary: 'Perhentian paling banyak; untuk perjalanan pendek antara pekan berdekatan.',
-          points: ['Berhenti di kebanyakan stesen', 'Kos paling rendah', 'Untuk jarak dekat'],
+          summary: 'Perjalanan ETS perhentian terhad yang mengisi jurang antara Platinum dan Gold.',
+          points: ['Perjalanan jarak jauh terpilih', 'Lebih sedikit perhentian daripada Gold', 'Tempat duduk ditempah'],
         },
       ],
       note: 'Ringkasan ini untuk konteks sahaja. Jadual dan tambang ditetapkan oleh KTMB — semak ktmb.com.my sebelum berlepas.',
@@ -616,6 +642,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             <nav className="hidden items-center gap-7 lg:flex" aria-label="Sections">
               <a className={navLink} href="#about">{c.nav.about}</a>
               <a className={navLink} href="#network">{c.nav.network}</a>
+              <a className={navLink} href="#services">{c.nav.services}</a>
               <a className={navLink} href="#classes">{c.nav.classes}</a>
               <a className={navLink} href="#onboard">{c.nav.onboard}</a>
               <a className={navLink} href="#predict">{c.nav.predict}</a>
@@ -836,47 +863,65 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
               <p className="text-[13px] leading-relaxed text-[#5b6b7f]">{c.network.body}</p>
             </div>
 
-            {/* Desktop line map */}
-            <div className="mt-12 hidden lg:block" aria-hidden="true">
-              <div className="relative">
-                <div className="absolute left-0 right-0 top-[7px] h-[3px] bg-[#e2e8f0]" />
-                <div className="absolute left-0 top-[7px] h-[3px] w-full bg-gradient-to-r from-brand-800 via-brand-500 to-gold-400" />
-                <div className="relative grid grid-cols-11 gap-1">
-                  {FALLBACK_STATIONS.map((station, index) => (
-                    <div key={station.name} className="flex flex-col items-start">
-                      <span
-                        className={`mb-3 flex h-[17px] w-[17px] items-center justify-center rounded-full border-[3px] border-white ${
-                          index === 0 || index === FALLBACK_STATIONS.length - 1
-                            ? 'bg-gold-400 ring-1 ring-gold-500'
-                            : 'bg-brand-700 ring-1 ring-brand-200'
-                        }`}
-                      />
-                      <span className="pr-2 text-[10.5px] font-bold leading-tight text-brand-950">{station.name}</span>
-                      <span className="mt-1 pr-2 text-[9px] font-semibold uppercase tracking-[0.08em] text-[#94a3b8]">
-                        {station.state}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+            <EtsNetworkMap lang={lang} />
+          </div>
+        </section>
+
+        {/* ETS vs other KTMB services */}
+        <section id="services" className="scroll-mt-28 border-y border-[#e2e8f0] bg-[#f6f8fa]">
+          <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
+            <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
+              <div>
+                <p className={eyebrow}>
+                  <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
+                  {c.services.eyebrow}
+                </p>
+                <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight text-brand-950 md:text-3xl">
+                  {c.services.title}
+                </h2>
               </div>
+              <p className="text-[13px] leading-relaxed text-[#5b6b7f]">{c.services.body}</p>
             </div>
 
-            {/* Mobile line map */}
-            <ol className="mt-10 space-y-0 border-l-2 border-[#dbe4ee] pl-5 lg:hidden">
-              {FALLBACK_STATIONS.map((station, index) => (
-                <li key={station.name} className="relative pb-5 last:pb-0">
-                  <span
-                    className={`absolute -left-[27px] top-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${
-                      index === 0 || index === FALLBACK_STATIONS.length - 1 ? 'bg-gold-400' : 'bg-brand-600'
-                    }`}
-                  />
-                  <p className="text-[12.5px] font-bold text-brand-950">{station.name}</p>
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[#94a3b8]">{station.state}</p>
-                </li>
-              ))}
-            </ol>
-
-            <p className="mt-6 text-[10.5px] font-medium text-[#7c8b9d]">{c.network.footnote}</p>
+            <div className="mt-8 overflow-x-auto rounded-md border border-[#dbe4ee] bg-white">
+              <table className="w-full min-w-[680px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[#dbe4ee] bg-brand-950 text-white">
+                    {c.services.headers.map((header) => (
+                      <th
+                        key={header}
+                        scope="col"
+                        className="px-4 py-3 text-[10px] font-extrabold uppercase tracking-[0.12em]"
+                      >
+                        {header}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.services.rows.map((row, index) => (
+                    <tr
+                      key={row[0]}
+                      className={`border-b border-[#e8eef5] last:border-b-0 ${
+                        index === 0 ? 'bg-gold-50/60' : index % 2 ? 'bg-[#fbfdff]' : 'bg-white'
+                      }`}
+                    >
+                      {row.map((cell, cellIndex) => (
+                        <td
+                          key={`${row[0]}-${cellIndex}`}
+                          className={`px-4 py-3 align-top text-[12px] leading-relaxed ${
+                            cellIndex === 0 ? 'font-extrabold text-brand-900' : 'text-[#5b6b7f]'
+                          }`}
+                        >
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-[10.5px] font-medium leading-relaxed text-[#7c8b9d]">{c.services.note}</p>
           </div>
         </section>
 
@@ -1219,6 +1264,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
               <ul className="mt-3 space-y-2 text-[11.5px] font-medium text-white/60">
                 <li><a className="hover:text-white" href="#about">{c.nav.about}</a></li>
                 <li><a className="hover:text-white" href="#network">{c.nav.network}</a></li>
+                <li><a className="hover:text-white" href="#services">{c.nav.services}</a></li>
                 <li><a className="hover:text-white" href="#classes">{c.nav.classes}</a></li>
                 <li><a className="hover:text-white" href="#predict">{c.nav.predict}</a></li>
                 <li><a className="hover:text-white" href="#faq">{c.nav.faq}</a></li>

@@ -47,6 +47,15 @@ interface RuntimeSupabaseConfig {
   enabled?: boolean;
   supabaseUrl?: string | null;
   supabaseAnonKey?: string | null;
+  apiStatus?: number;
+  apiUnreachable?: boolean;
+}
+
+let configProblem: 'not_configured' | 'api_unreachable' | null = null;
+
+/** Why the last client lookup failed, for a precise login-screen message. */
+export function getGoogleAuthProblem(): 'not_configured' | 'api_unreachable' | null {
+  return configProblem;
 }
 
 function createSupabaseClient(url: string, anonKey: string): SupabaseClient {
@@ -71,11 +80,13 @@ async function fetchRuntimeConfig(): Promise<RuntimeSupabaseConfig | null> {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return { enabled: false, apiStatus: res.status, apiUnreachable: res.status === 404 };
+    }
     const data: any = await res.json().catch(() => null);
-    return data?.googleSignIn || null;
+    return data?.googleSignIn ? { ...data.googleSignIn, apiStatus: res.status } : null;
   } catch {
-    return null;
+    return { enabled: false, apiUnreachable: true };
   }
 }
 
@@ -92,6 +103,7 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
   if (!clientPromise) {
     clientPromise = (async () => {
       if (isSupabaseAuthConfigured) {
+        configProblem = null;
         client = createSupabaseClient(ENV_URL, ENV_KEY);
         return client;
       }
@@ -99,8 +111,15 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
       const runtime = await fetchRuntimeConfig();
       const url = ((runtime?.supabaseUrl as string | undefined) || '').trim();
       const anonKey = ((runtime?.supabaseAnonKey as string | undefined) || '').trim();
-      if (!url || !anonKey) return null;
+      if (!url || !anonKey) {
+        configProblem = runtime?.apiUnreachable ? 'api_unreachable' : 'not_configured';
+        // Allow a later retry (e.g. after the API function has been deployed or
+        // its environment variables were fixed) instead of caching the failure.
+        clientPromise = null;
+        return null;
+      }
 
+      configProblem = null;
       client = createSupabaseClient(url, anonKey);
       return client;
     })();
@@ -112,8 +131,8 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
 export interface GoogleSignInResult {
   ok: boolean;
   error?: string;
-  /** `not_configured` lets the UI show a localised "not set up" message. */
-  code?: 'not_configured';
+  /** `not_configured` / `api_unreachable` let the UI show a precise message. */
+  code?: 'not_configured' | 'api_unreachable';
 }
 
 /**
@@ -162,10 +181,14 @@ export function describeOAuthCallbackInUrl(): string {
 export async function signInWithGoogle(redirectPath = '/'): Promise<GoogleSignInResult> {
   const supabase = await getSupabaseClient();
   if (!supabase) {
+    const problem = getGoogleAuthProblem() ?? 'not_configured';
     return {
       ok: false,
-      code: 'not_configured',
-      error: 'Google sign-in is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      code: problem,
+      error:
+        problem === 'api_unreachable'
+          ? 'The app API is not reachable on this deployment (/api/auth/config returned 404). Deploy the api function and vercel.json rewrites, then retry.'
+          : 'Google sign-in is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or SUPABASE_URL and SUPABASE_ANON_KEY on the API).',
     };
   }
 
@@ -178,7 +201,8 @@ export async function signInWithGoogle(redirectPath = '/'): Promise<GoogleSignIn
     provider: 'google',
     options: {
       redirectTo,
-      // Minimal scopes: identity only. Calendar access is not requested.
+      // Minimal scopes: identity only. Calendar access is requested separately
+      // by connectGoogleCalendar() so users can opt in explicitly.
       scopes: 'email profile',
       queryParams: { prompt: 'select_account' },
     },
@@ -194,6 +218,74 @@ export async function signInWithGoogle(redirectPath = '/'): Promise<GoogleSignIn
   }
 
   return { ok: true };
+}
+
+/** Marks the tab so the OAuth bridge knows to store Calendar tokens. */
+export const GOOGLE_CALENDAR_PENDING_KEY = 'ets-google-calendar-requested';
+
+/**
+ * Opens Google's consent screen with the Calendar events scope, then returns to
+ * the app. The bridge stores the provider refresh token on the server; the
+ * normal ETS sign-in is completed at the same time.
+ */
+export async function connectGoogleCalendar(redirectPath = '/'): Promise<GoogleSignInResult> {
+  const supabase = await getSupabaseClient();
+  if (!supabase) {
+    const problem = getGoogleAuthProblem() ?? 'not_configured';
+    return {
+      ok: false,
+      code: problem,
+      error:
+        problem === 'api_unreachable'
+          ? 'The app API is not reachable on this deployment (/api/auth/config returned 404).'
+          : 'Google sign-in is not configured yet. Ask the administrator to set the Supabase keys.',
+    };
+  }
+
+  const path = redirectPath.startsWith('/') ? redirectPath : `/${redirectPath}`;
+  const redirectTo = `${window.location.origin}${path}`;
+
+  markGoogleSignInStarted();
+  try {
+    sessionStorage.setItem(GOOGLE_CALENDAR_PENDING_KEY, '1');
+  } catch {
+    /* storage may be disabled */
+  }
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      scopes: 'email profile https://www.googleapis.com/auth/calendar.events',
+      queryParams: {
+        access_type: 'offline',
+        prompt: 'consent select_account',
+      },
+    },
+  });
+
+  if (error) {
+    try {
+      sessionStorage.removeItem(GOOGLE_OAUTH_PENDING_KEY);
+      sessionStorage.removeItem(GOOGLE_CALENDAR_PENDING_KEY);
+    } catch {
+      /* ignore */
+    }
+    return { ok: false, error: error.message };
+  }
+
+  return { ok: true };
+}
+
+/** Reads and clears the "connect calendar" marker set before the redirect. */
+export function consumeGoogleCalendarRequested(): boolean {
+  try {
+    const value = sessionStorage.getItem(GOOGLE_CALENDAR_PENDING_KEY);
+    if (value) sessionStorage.removeItem(GOOGLE_CALENDAR_PENDING_KEY);
+    return Boolean(value);
+  } catch {
+    return false;
+  }
 }
 
 /** Clears the Supabase session (best effort). */
