@@ -127,7 +127,16 @@ function isPlaceholderValue(value: string): boolean {
 
 function firstRealValue(...values: Array<string | undefined>): string {
   for (const value of values) {
-    const trimmed = (value || '').trim();
+    let trimmed = (value || '').trim();
+    // Vercel stores values exactly as typed, so a pasted pair of quotes would
+    // otherwise become part of the URL/key.
+    if (
+      trimmed.length >= 2 &&
+      ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'")))
+    ) {
+      trimmed = trimmed.slice(1, -1).trim();
+    }
     if (trimmed && !isPlaceholderValue(trimmed)) return trimmed;
   }
   return '';
