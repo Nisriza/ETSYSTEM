@@ -201,8 +201,9 @@ export async function signInWithGoogle(redirectPath = '/'): Promise<GoogleSignIn
     provider: 'google',
     options: {
       redirectTo,
-      // Minimal scopes: identity only. Calendar access is requested separately
-      // by connectGoogleCalendar() so users can opt in explicitly.
+      // Minimal scopes: identity only. Malaysian holidays are synced from
+      // Google's public calendar on the server, so users never need to grant
+      // Calendar access to their own account.
       scopes: 'email profile',
       queryParams: { prompt: 'select_account' },
     },
@@ -218,74 +219,6 @@ export async function signInWithGoogle(redirectPath = '/'): Promise<GoogleSignIn
   }
 
   return { ok: true };
-}
-
-/** Marks the tab so the OAuth bridge knows to store Calendar tokens. */
-export const GOOGLE_CALENDAR_PENDING_KEY = 'ets-google-calendar-requested';
-
-/**
- * Opens Google's consent screen with the Calendar events scope, then returns to
- * the app. The bridge stores the provider refresh token on the server; the
- * normal ETS sign-in is completed at the same time.
- */
-export async function connectGoogleCalendar(redirectPath = '/'): Promise<GoogleSignInResult> {
-  const supabase = await getSupabaseClient();
-  if (!supabase) {
-    const problem = getGoogleAuthProblem() ?? 'not_configured';
-    return {
-      ok: false,
-      code: problem,
-      error:
-        problem === 'api_unreachable'
-          ? 'The app API is not reachable on this deployment (/api/auth/config returned 404).'
-          : 'Google sign-in is not configured yet. Ask the administrator to set the Supabase keys.',
-    };
-  }
-
-  const path = redirectPath.startsWith('/') ? redirectPath : `/${redirectPath}`;
-  const redirectTo = `${window.location.origin}${path}`;
-
-  markGoogleSignInStarted();
-  try {
-    sessionStorage.setItem(GOOGLE_CALENDAR_PENDING_KEY, '1');
-  } catch {
-    /* storage may be disabled */
-  }
-
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo,
-      scopes: 'email profile https://www.googleapis.com/auth/calendar.events',
-      queryParams: {
-        access_type: 'offline',
-        prompt: 'consent select_account',
-      },
-    },
-  });
-
-  if (error) {
-    try {
-      sessionStorage.removeItem(GOOGLE_OAUTH_PENDING_KEY);
-      sessionStorage.removeItem(GOOGLE_CALENDAR_PENDING_KEY);
-    } catch {
-      /* ignore */
-    }
-    return { ok: false, error: error.message };
-  }
-
-  return { ok: true };
-}
-
-/** Reads and clears the "connect calendar" marker set before the redirect. */
-export function consumeGoogleCalendarRequested(): boolean {
-  try {
-    const value = sessionStorage.getItem(GOOGLE_CALENDAR_PENDING_KEY);
-    if (value) sessionStorage.removeItem(GOOGLE_CALENDAR_PENDING_KEY);
-    return Boolean(value);
-  } catch {
-    return false;
-  }
 }
 
 /** Clears the Supabase session (best effort). */
