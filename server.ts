@@ -119,6 +119,7 @@ app.use(express.urlencoded({ limit: '500mb', extended: true }));
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
   'ets-local-development-secret';
 
 interface SessionUser {
@@ -414,13 +415,29 @@ app.post('/api/auth/logout', (req, res) => {
 // the same custom session token every other endpoint already expects.
 // ==========================================
 
-function supabaseApiKey(): string {
+function supabaseProjectUrl(): string {
+  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+}
+
+// Supabase supports two key naming schemes: the legacy anon/service_role keys
+// and the newer publishable/secret keys. Accept either so a deployment only
+// needs whichever pair the Supabase dashboard currently shows.
+function supabasePublishableKey(): string {
   return (
     process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     ''
-  );
+  ).trim();
+}
+
+function supabaseSecretKey(): string {
+  return (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+}
+
+function supabaseApiKey(): string {
+  return supabasePublishableKey() || supabaseSecretKey();
 }
 
 // Liveness probe used by Vercel and local smoke tests.
@@ -446,11 +463,11 @@ function isPlaceholderSupabaseValue(value: string): boolean {
 }
 
 app.get('/api/auth/config', (_req, res) => {
-  const rawUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
-  const rawAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
   // Deployments have shipped with `.env.example` placeholders copied into the
   // host's environment. Treat those as absent so the browser shows a precise
   // "not configured" message instead of pointing Supabase at a fake host.
+  const rawUrl = supabaseProjectUrl();
+  const rawAnonKey = supabasePublishableKey();
   const supabaseUrl = isPlaceholderSupabaseValue(rawUrl) ? '' : rawUrl;
   const supabaseAnonKey = isPlaceholderSupabaseValue(rawAnonKey) ? '' : rawAnonKey;
 
@@ -470,13 +487,13 @@ function buildUsernameFromEmail(email: string): string {
 }
 
 app.post('/api/auth/supabase', async (req, res) => {
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const supabaseUrl = supabaseProjectUrl();
   const accessToken = req.body?.access_token as string | undefined;
 
   if (!supabaseUrl || !supabaseApiKey()) {
     return res.status(503).json({
       error:
-        'Google sign-in is not configured on the server. Set SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_SERVICE_ROLE_KEY).',
+        'Google sign-in is not configured on the server. Set SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_PUBLISHABLE_KEY).',
     });
   }
   if (!accessToken) {
