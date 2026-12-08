@@ -103,12 +103,14 @@ let dbInstance: AppDatabase | null = null;
 export async function getDB(): Promise<AppDatabase> {
   if (dbInstance) return dbInstance;
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error(
-'Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your .env file. ' +
+'Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY ' +
+'(or SUPABASE_SECRET_KEY) in your environment. ' +
 'Run supabase_schema.sql in your Supabase SQL Editor to set up the database schema.'
     );
   }
