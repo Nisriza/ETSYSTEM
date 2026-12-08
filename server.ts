@@ -434,9 +434,25 @@ app.get('/api/health', (_req, res) => {
 // Public runtime config for the browser. Hosting the public Supabase URL and
 // anon key here means the SPA still gets Google sign-in when Vercel was built
 // without the VITE_SUPABASE_* variables. Never expose the service-role key.
+function isPlaceholderSupabaseValue(value: string): boolean {
+  const v = value.toLowerCase();
+  return (
+    !v ||
+    v.includes('your-project.supabase.co') ||
+    v === 'your-anon-key' ||
+    v.startsWith('your-') ||
+    v.includes('example.com')
+  );
+}
+
 app.get('/api/auth/config', (_req, res) => {
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
-  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const rawUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const rawAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  // Deployments have shipped with `.env.example` placeholders copied into the
+  // host's environment. Treat those as absent so the browser shows a precise
+  // "not configured" message instead of pointing Supabase at a fake host.
+  const supabaseUrl = isPlaceholderSupabaseValue(rawUrl) ? '' : rawUrl;
+  const supabaseAnonKey = isPlaceholderSupabaseValue(rawAnonKey) ? '' : rawAnonKey;
 
   res.setHeader('Cache-Control', 'no-store');
   res.json({

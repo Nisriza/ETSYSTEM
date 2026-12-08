@@ -111,7 +111,7 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
       const runtime = await fetchRuntimeConfig();
       const url = ((runtime?.supabaseUrl as string | undefined) || '').trim();
       const anonKey = ((runtime?.supabaseAnonKey as string | undefined) || '').trim();
-      if (!url || !anonKey) {
+      if (!url || !anonKey || isPlaceholder(url) || isPlaceholder(anonKey)) {
         configProblem = runtime?.apiUnreachable ? 'api_unreachable' : 'not_configured';
         // Allow a later retry (e.g. after the API function has been deployed or
         // its environment variables were fixed) instead of caching the failure.
