@@ -111,7 +111,6 @@ const BAND_DOTS = ['bg-brand-300', 'bg-brand-500', 'bg-gold-400', 'bg-red-500'] 
 const COPY = {
   en: {
     utilityLeft: 'KTM ETS · Electric Train Service',
-    utilityRight: 'West-coast corridor guide',
     nav: {
       about: 'About ETS',
       network: 'The corridor',
@@ -302,7 +301,6 @@ const COPY = {
   },
   bm: {
     utilityLeft: 'KTM ETS · Perkhidmatan Kereta Api Elektrik',
-    utilityRight: 'Panduan koridor pantai barat',
     nav: {
       about: 'Tentang ETS',
       network: 'Koridor',
@@ -599,7 +597,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] md:px-8">
             <span className="truncate text-white/60">{c.utilityLeft}</span>
             <div className="flex shrink-0 items-center gap-3">
-              <span className="hidden text-white/40 sm:inline">{c.utilityRight}</span>
               <div className="flex items-center gap-1" aria-label={c.langLabel}>
                 <button
                   type="button"
