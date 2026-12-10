@@ -19,6 +19,7 @@ import {
 import AuthHoverCard from './AuthHoverCard.tsx';
 import type { AuthMode } from './AuthHoverCard.tsx';
 import EtsNetworkMap from './EtsNetworkMap.tsx';
+import EtsTimetable from './EtsTimetable.tsx';
 import { ETS_STATIONS } from '../lib/etsNetwork.ts';
 import { apiFetch } from '../lib/api.ts';
 
@@ -110,10 +111,11 @@ const BAND_DOTS = ['bg-brand-300', 'bg-brand-500', 'bg-gold-400', 'bg-red-500'] 
 const COPY = {
   en: {
     utilityLeft: 'KTM ETS · Electric Train Service',
-    utilityRight: 'Independent student project',
+    utilityRight: 'West-coast corridor guide',
     nav: {
       about: 'About ETS',
       network: 'The corridor',
+      timetable: 'Timetable',
       services: 'ETS vs others',
       classes: 'Classes',
       onboard: 'On board',
@@ -152,8 +154,8 @@ const COPY = {
     },
     network: {
       eyebrow: 'The corridor',
-      title: 'One corridor, forty-four ETS stops',
-      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. The map shows every stop. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
+      title: 'One corridor, nine states and territories, forty-four ETS stops',
+      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. The map groups stops by state from north to south, then lists the stations inside each state so you can see where the line connects. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
       footnote:
         'Stations and direct connections follow KTMB’s ETS timetable effective 1 June 2026. The map is schematic, not to scale.',
     },
@@ -175,7 +177,7 @@ const COPY = {
       eyebrow: 'About ETS',
       title: 'What the Electric Train Service is',
       p1: 'The Electric Train Service (ETS) is KTMB’s intercity electric train, running on the double-tracked west coast line. It connects the northern border at Padang Besar with Kuala Lumpur and continues south to Johor Bahru, calling at state capitals and smaller towns along the way.',
-      p2: 'Three ETS tiers share the line — Platinum, Gold and Express — differing mainly in how many stations they call at and how long the journey takes. KTM Komuter and KTM Intercity also use parts of the same corridor, but they are separate services with their own stopping patterns and tickets. This site is an independent student project: it does not sell tickets and is not affiliated with KTMB.',
+      p2: 'Three ETS tiers share the line — Platinum, Gold and Express — differing mainly in how many stations they call at and how long the journey takes. KTM Komuter and KTM Intercity also use parts of the same corridor, but they are separate services with their own stopping patterns and tickets. This site does not sell tickets and is not affiliated with KTMB.',
       facts: [
         ['2010', 'Electric intercity service begins'],
         ['140 km/h', 'Typical line speed'],
@@ -264,7 +266,7 @@ const COPY = {
       items: [
         {
           q: 'Is this the official KTMB website?',
-          a: 'No. ETS Rider Predict is a final-year student project and is not affiliated with Keretapi Tanah Melayu Berhad. Buy tickets and check live schedules on ktmb.com.my.',
+          a: 'No. ETS Rider Predict is not affiliated with Keretapi Tanah Melayu Berhad. Buy tickets and check live schedules on ktmb.com.my.',
         },
         {
           q: 'Do I need an account?',
@@ -285,14 +287,14 @@ const COPY = {
       ],
     },
     footer: {
-      blurb: 'An independent final-year project that forecasts ETS ridership so passengers can plan around the crowd.',
+      blurb: 'A ridership forecast tool that helps passengers plan around the crowd on Malaysia’s ETS corridor.',
       explore: 'Explore',
       account: 'Account',
       credits: 'Photo credits',
       creditNote: 'Photographs are used under Creative Commons licences. Select a credit to open the original file and licence.',
       disclaimer:
         'Not affiliated with Keretapi Tanah Melayu Berhad (KTMB). For tickets, schedules and fares visit ktmb.com.my.',
-      rights: '© 2026 ETS Rider Predict System · Student project',
+      rights: '© 2026 ETS Rider Predict System',
       backToTop: 'Back to top',
     },
     langLabel: 'Language',
@@ -300,10 +302,11 @@ const COPY = {
   },
   bm: {
     utilityLeft: 'KTM ETS · Perkhidmatan Kereta Api Elektrik',
-    utilityRight: 'Projek pelajar bebas',
+    utilityRight: 'Panduan koridor pantai barat',
     nav: {
       about: 'Tentang ETS',
       network: 'Koridor',
+      timetable: 'Jadual',
       services: 'ETS vs lain',
       classes: 'Kelas',
       onboard: 'Di dalam tren',
@@ -342,8 +345,8 @@ const COPY = {
     },
     network: {
       eyebrow: 'Koridor',
-      title: 'Satu koridor, empat puluh empat perhentian ETS',
-      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Peta menunjukkan setiap perhentian. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
+      title: 'Satu koridor, sembilan negeri dan wilayah, empat puluh empat perhentian ETS',
+      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Peta ini mengelompokkan perhentian mengikut negeri dari utara ke selatan, kemudian menyenaraikan stesen di dalam setiap negeri supaya anda dapat melihat di mana laluan bersambung. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
       footnote:
         'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Jun 2026. Peta ini skematik, bukan mengikut skala.',
     },
@@ -365,7 +368,7 @@ const COPY = {
       eyebrow: 'Tentang ETS',
       title: 'Apakah Perkhidmatan Kereta Api Elektrik',
       p1: 'Electric Train Service (ETS) ialah perkhidmatan tren elektrik antara bandar KTMB di landasan berkembar pantai barat. Ia menghubungkan sempadan utara di Padang Besar dengan Kuala Lumpur dan terus ke Johor Bahru, singgah di ibu negeri dan pekan kecil sepanjang laluan.',
-      p2: 'Tiga tahap ETS berkongsi landasan — Platinum, Gold dan Express — berbeza terutamanya pada bilangan perhentian dan tempoh perjalanan. KTM Komuter dan KTM Intercity juga menggunakan sebahagian koridor yang sama, tetapi ia perkhidmatan berasingan dengan corak perhentian dan tiket tersendiri. Laman ini projek pelajar yang bebas: ia tidak menjual tiket dan tidak bergabung dengan KTMB.',
+      p2: 'Tiga tahap ETS berkongsi landasan — Platinum, Gold dan Express — berbeza terutamanya pada bilangan perhentian dan tempoh perjalanan. KTM Komuter dan KTM Intercity juga menggunakan sebahagian koridor yang sama, tetapi ia perkhidmatan berasingan dengan corak perhentian dan tiket tersendiri. Laman ini tidak menjual tiket dan tidak bergabung dengan KTMB.',
       facts: [
         ['2010', 'Perkhidmatan elektrik antara bandar bermula'],
         ['140 km/j', 'Kelajuan biasa di landasan'],
@@ -454,7 +457,7 @@ const COPY = {
       items: [
         {
           q: 'Adakah ini laman rasmi KTMB?',
-          a: 'Bukan. ETS Rider Predict ialah projek tahun akhir pelajar dan tidak bergabung dengan Keretapi Tanah Melayu Berhad. Beli tiket dan semak jadual langsung di ktmb.com.my.',
+          a: 'Bukan. ETS Rider Predict tidak bergabung dengan Keretapi Tanah Melayu Berhad. Beli tiket dan semak jadual langsung di ktmb.com.my.',
         },
         {
           q: 'Perlukah saya mempunyai akaun?',
@@ -475,14 +478,14 @@ const COPY = {
       ],
     },
     footer: {
-      blurb: 'Projek tahun akhir bebas yang meramal ridership ETS supaya penumpang boleh merancang mengelak kesesakan.',
+      blurb: 'Alat ramalan ridership yang membantu penumpang merancang perjalanan mengelak kesesakan di koridor ETS Malaysia.',
       explore: 'Jelajah',
       account: 'Akaun',
       credits: 'Kredit foto',
       creditNote: 'Foto digunakan di bawah lesen Creative Commons. Pilih kredit untuk membuka fail asal dan lesen.',
       disclaimer:
         'Tidak bergabung dengan Keretapi Tanah Melayu Berhad (KTMB). Untuk tiket, jadual dan tambang, lawati ktmb.com.my.',
-      rights: '© 2026 ETS Rider Predict System · Projek pelajar',
+      rights: '© 2026 ETS Rider Predict System',
       backToTop: 'Kembali ke atas',
     },
     langLabel: 'Bahasa',
@@ -642,6 +645,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             <nav className="hidden items-center gap-7 lg:flex" aria-label="Sections">
               <a className={navLink} href="#about">{c.nav.about}</a>
               <a className={navLink} href="#network">{c.nav.network}</a>
+              <a className={navLink} href="#timetable">{c.nav.timetable}</a>
               <a className={navLink} href="#services">{c.nav.services}</a>
               <a className={navLink} href="#classes">{c.nav.classes}</a>
               <a className={navLink} href="#onboard">{c.nav.onboard}</a>
@@ -864,6 +868,9 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             </div>
 
             <EtsNetworkMap lang={lang} />
+            <div className="mt-12 border-t border-[#e2e8f0] pt-8">
+              <EtsTimetable lang={lang} />
+            </div>
           </div>
         </section>
 
