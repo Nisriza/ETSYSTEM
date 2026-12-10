@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Info, MapPin, Train } from 'lucide-react';
+import { ArrowLeft, ArrowRight, MapPin, Train } from 'lucide-react';
 import {
   ETS_STATIONS,
   ETS_ONLY_CONNECTIONS,
@@ -15,66 +15,50 @@ interface EtsNetworkMapProps {
 
 const COPY = {
   en: {
-    legend: 'Tap a stop for details',
     etsOnly: 'ETS only',
     shared: 'Shared with Komuter / Intercity',
     hub: 'Interchange hub',
-    selected: 'Selected stop',
+    selected: 'Selected station',
     directTo: 'Direct ETS destinations',
     showAll: (n: number) => `Show all ${n} direct destinations`,
     sharedNote:
       'This stop is also used by KTM Komuter or Intercity services, so it is not ETS-only.',
     hubNote:
       'A major stop on the corridor — a common place to change between ETS services and connecting rail or urban transport.',
-    clickHint: 'Choose any stop to see where it sits on the corridor.',
     stopOf: (n: number, total: number) => `Stop ${n} of ${total}`,
     previous: 'Previous stop',
     next: 'Next stop',
-    statesLabel: 'States and federal territories',
+    mapTitle: 'ETS line map',
+    mapSubtitle: 'Padang Besar → JB Sentral · 44 stops',
+    continues: 'continues',
     stops: (n: number) => `${n} ${n === 1 ? 'stop' : 'stops'}`,
-    anchorNote: 'Six anchor stops shape the west-coast corridor. Tap a stop for details.',
-    districtTitle: 'Stops by state, from north to south',
     corridorNote:
       'Schematic west-coast corridor · 44 ETS stops, including 5 ETS-only stations in Perak.',
-    mapLabel: 'ETS corridor map grouped by state',
+    mapLabel: 'ETS line map with every station marked under its state',
   },
   bm: {
-    legend: 'Ketik perhentian untuk butiran',
     etsOnly: 'ETS sahaja',
     shared: 'Dikongsi dengan Komuter / Intercity',
     hub: 'Hab pertukaran',
-    selected: 'Perhentian dipilih',
+    selected: 'Stesen dipilih',
     directTo: 'Destinasi terus ETS',
     showAll: (n: number) => `Tunjuk semua ${n} destinasi terus`,
     sharedNote:
       'Perhentian ini juga digunakan oleh perkhidmatan KTM Komuter atau Intercity, jadi ia bukan ETS sahaja.',
     hubNote:
       'Perhentian utama di koridor — tempat biasa untuk bertukar antara perkhidmatan ETS dan pengangkutan rel atau bandar yang bersambung.',
-    clickHint: 'Pilih mana-mana perhentian untuk melihat kedudukannya di koridor.',
     stopOf: (n: number, total: number) => `Perhentian ${n} daripada ${total}`,
     previous: 'Perhentian sebelum',
     next: 'Perhentian selepas',
-    statesLabel: 'Negeri dan wilayah persekutuan',
+    mapTitle: 'Peta laluan ETS',
+    mapSubtitle: 'Padang Besar → JB Sentral · 44 perhentian',
+    continues: 'bersambung',
     stops: (n: number) => `${n} perhentian`,
-    anchorNote: 'Enam perhentian utama membentuk koridor pantai barat. Ketik perhentian untuk butiran.',
-    districtTitle: 'Perhentian mengikut negeri, dari utara ke selatan',
     corridorNote:
       'Koridor pantai barat skematik · 44 perhentian ETS, termasuk 5 stesen ETS sahaja di Perak.',
-    mapLabel: 'Peta koridor ETS mengikut negeri',
+    mapLabel: 'Peta laluan ETS dengan setiap stesen ditanda mengikut negeri',
   },
 } as const;
-
-const STATE_ORDER = [
-  'Perlis',
-  'Kedah',
-  'Penang',
-  'Perak',
-  'Selangor',
-  'Kuala Lumpur',
-  'Negeri Sembilan',
-  'Melaka',
-  'Johor',
-];
 
 const STATE_LABELS: Record<string, { en: string; bm: string }> = {
   Perlis: { en: 'Perlis', bm: 'Perlis' },
@@ -92,54 +76,73 @@ function stateLabel(state: string, lang: 'en' | 'bm') {
   return STATE_LABELS[state]?.[lang] ?? state;
 }
 
-const HUB_STATIONS = ETS_STATIONS.filter((station) => station.hub);
+/** Two rows keep all 44 stops readable without a very long horizontal scroll. */
+const ROW_SIZE = 22;
+const SPACING = 48;
+const PAD_LEFT = 40;
+const PAD_RIGHT = 150;
+const LINE_Y = 120;
+const ROW_HEIGHT = 240;
+const WIDTH = PAD_LEFT + (ROW_SIZE - 1) * SPACING + PAD_RIGHT;
+const HEIGHT = LINE_Y + (Math.ceil(ETS_STATIONS.length / ROW_SIZE) - 1) * ROW_HEIGHT + 130;
 
-function statesBetween(previousOrder: number, nextOrder: number, lang: 'en' | 'bm') {
-  const seen = new Set<string>();
-  const labels: string[] = [];
-  ETS_STATIONS.forEach((station) => {
-    if (station.order > previousOrder && station.order < nextOrder && !seen.has(station.state)) {
-      seen.add(station.state);
-      labels.push(stateLabel(station.state, lang));
-    }
-  });
-  return labels;
+interface MapBand {
+  state: string;
+  count: number;
+  x: number;
+  width: number;
+  /** The same state appeared earlier in this row, after crossing a border. */
+  cont: boolean;
 }
 
-function StationDot({ station, selected }: { station: EtsStation; selected: boolean }) {
-  return (
-    <span
-      className={`relative z-10 flex shrink-0 items-center justify-center rounded-full transition ${
-        station.hub
-          ? 'h-[22px] w-[22px] border-[3px] border-brand-900 bg-white'
-          : station.etsOnly
-            ? 'h-[18px] w-[18px] border-2 border-gold-600 bg-gold-300'
-            : 'h-[16px] w-[16px] border-2 border-white bg-brand-600'
-      } ${selected ? 'ring-4 ring-brand-400/40' : ''}`}
-      aria-hidden="true"
-    >
-      {station.hub && <span className="h-2 w-2 rounded-full bg-brand-700" />}
-    </span>
-  );
+interface MapRow {
+  stations: EtsStation[];
+  bands: MapBand[];
+  y: number;
+}
+
+function stationX(indexInRow: number) {
+  return PAD_LEFT + indexInRow * SPACING;
 }
 
 export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapProps) {
   const c = COPY[lang];
   const [selectedName, setSelectedName] = useState('KL Sentral');
 
-  const groups = useMemo(
-    () =>
-      STATE_ORDER.map((state) => ({
-        state,
-        stations: ETS_STATIONS.filter((station) => station.state === state),
-      })).filter((group) => group.stations.length > 0),
-    []
-  );
+  const rows = useMemo<MapRow[]>(() => {
+    const result: MapRow[] = [];
+    for (let start = 0; start < ETS_STATIONS.length; start += ROW_SIZE) {
+      const stations = ETS_STATIONS.slice(start, start + ROW_SIZE);
+      const bands: MapBand[] = [];
+      const seenStates = new Set<string>();
+      stations.forEach((station, index) => {
+        const last = bands[bands.length - 1];
+        if (last && last.state === station.state) {
+          last.count += 1;
+          last.width += SPACING;
+        } else {
+          bands.push({
+            state: station.state,
+            count: 1,
+            x: stationX(index) - SPACING / 2,
+            width: SPACING,
+            cont: seenStates.has(station.state),
+          });
+          seenStates.add(station.state);
+        }
+      });
+      result.push({ stations, bands, y: LINE_Y + result.length * ROW_HEIGHT });
+    }
+    return result;
+  }, []);
 
   const selected = ETS_STATIONS.find((station) => station.name === selectedName) ?? ETS_STATIONS[0];
   const selectedIndex = ETS_STATIONS.findIndex((station) => station.name === selected.name);
   const previous = selectedIndex > 0 ? ETS_STATIONS[selectedIndex - 1] : undefined;
-  const next = selectedIndex >= 0 && selectedIndex < ETS_STATIONS.length - 1 ? ETS_STATIONS[selectedIndex + 1] : undefined;
+  const next =
+    selectedIndex >= 0 && selectedIndex < ETS_STATIONS.length - 1
+      ? ETS_STATIONS[selectedIndex + 1]
+      : undefined;
   const selectedConnections = ETS_ONLY_CONNECTIONS[selected.name] ?? [];
 
   return (
@@ -157,124 +160,175 @@ export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapPr
           <span className="h-4 w-4 rounded-full border-2 border-brand-900 bg-white" />
           {c.hub}
         </span>
-        <span className="ml-auto flex items-center gap-1.5 text-[#7c8b9d]">
-          <Info className="h-3.5 w-3.5" aria-hidden="true" />
-          {c.legend}
-        </span>
       </div>
 
-      {/* Anchor stops: the six hubs that shape the corridor. */}
-      <div className="mt-4 overflow-x-auto rounded-md border border-[#dbe4ee] bg-[#fbfdff] px-4 pb-3 pt-4">
-        <div className={`flex items-start ${compact ? 'min-w-[680px]' : 'min-w-[760px]'}`}>
-          {HUB_STATIONS.map((station, index) => {
-            const isSelected = station.name === selected.name;
+      <div className="mt-4 overflow-x-auto rounded-md border border-[#dbe4ee] bg-white">
+        <div className="flex items-end justify-between gap-3 border-b border-[#e8eef5] px-4 py-2">
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-brand-800">
+            {c.mapTitle}
+          </p>
+          <p className="text-[9.5px] font-semibold text-[#94a3b8]">{c.mapSubtitle}</p>
+        </div>
+        <svg
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          width={WIDTH}
+          height={HEIGHT}
+          className="block"
+          role="img"
+          aria-label={c.mapLabel}
+        >
+          <defs>
+            <linearGradient id="ets-line-map" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#1d4b7a" />
+              <stop offset="55%" stopColor="#2f6f9f" />
+              <stop offset="100%" stopColor="#e0a92e" />
+            </linearGradient>
+          </defs>
+
+          {rows.map((row, rowIndex) => {
+            const lastIndex = row.stations.length - 1;
             return (
-              <React.Fragment key={station.name}>
-                {index > 0 && (
-                  <div className="flex-1 pt-2.5">
-                    <div className="h-[3px] w-full rounded-full bg-gradient-to-r from-brand-600 via-brand-500 to-gold-400" />
-                    <p className="mt-2 text-center text-[8.5px] font-bold uppercase tracking-[0.1em] text-[#94a3b8]">
-                      {statesBetween(HUB_STATIONS[index - 1].order, station.order, lang).join(' · ')}
-                    </p>
-                  </div>
+              <g key={`row-${rowIndex}`}>
+                {/* State boundaries and rotated state labels above the line. */}
+                {row.bands.map((band) => {
+                  const cx = band.x + band.width / 2;
+                  const label = `${stateLabel(band.state, lang).toUpperCase()}${
+                    band.cont ? (lang === 'bm' ? ' (SAMB.)' : ' (CONT.)') : ''
+                  } · ${band.count}`;
+                  return (
+                    <g key={`${rowIndex}-${band.state}-${band.x}`}>
+                      <line
+                        x1={band.x}
+                        y1={row.y - 14}
+                        x2={band.x}
+                        y2={row.y + 16}
+                        stroke="#dbe4ee"
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={cx}
+                        y={row.y - 14}
+                        transform={`rotate(-90 ${cx} ${row.y - 14})`}
+                        textAnchor="start"
+                        fontSize="8.5"
+                        fontWeight="800"
+                        letterSpacing="0.06em"
+                        fill="#64748b"
+                      >
+                        {label}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* Line shadow + coloured line for this row. */}
+                <line
+                  x1={stationX(0)}
+                  y1={row.y}
+                  x2={stationX(lastIndex)}
+                  y2={row.y}
+                  stroke="#dbe4ee"
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={stationX(0)}
+                  y1={row.y}
+                  x2={stationX(lastIndex)}
+                  y2={row.y}
+                  stroke="url(#ets-line-map)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                />
+
+                {/* Continuation cue between rows. */}
+                {rowIndex < rows.length - 1 && (
+                  <g>
+                    <text
+                      x={stationX(lastIndex) + 46}
+                      y={row.y - 4}
+                      fontSize="9"
+                      fontWeight="700"
+                      fill="#94a3b8"
+                    >
+                      {c.continues}
+                    </text>
+                    <path
+                      d={`M ${stationX(lastIndex) + 20} ${row.y} h 18 m -6 -5 l 6 5 l -6 5`}
+                      fill="none"
+                      stroke="#94a3b8"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedName(station.name)}
-                  className="w-[96px] shrink-0 cursor-pointer text-center outline-none"
-                  aria-pressed={isSelected}
-                  aria-label={`${station.name}, ${stateLabel(station.state, lang)}`}
-                >
-                  <span
-                    className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full border-[3px] border-brand-900 bg-white ${
-                      isSelected ? 'ring-4 ring-brand-400/40' : ''
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-brand-700" />
-                  </span>
-                  <span className="mt-1.5 block text-[11px] font-extrabold leading-tight text-brand-950">
-                    {station.name}
-                  </span>
-                  <span className="mt-0.5 block text-[9px] font-semibold text-[#7c8b9d]">
-                    {stateLabel(station.state, lang)}
-                  </span>
-                </button>
-              </React.Fragment>
+
+                {row.stations.map((station, index) => {
+                  const x = stationX(index);
+                  const isSelected = station.name === selected.name;
+                  const radius = station.hub ? 7.5 : station.etsOnly ? 5.5 : 4.5;
+                  const fill = station.etsOnly ? '#f4d04a' : station.hub ? '#ffffff' : '#3162a6';
+                  const stroke = station.hub ? '#0f1f38' : station.etsOnly ? '#a97c00' : '#ffffff';
+                  return (
+                    <g
+                      key={station.name}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${station.name}, ${stateLabel(station.state, lang)}${
+                        station.etsOnly ? `, ${c.etsOnly}` : ''
+                      }`}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedName(station.name)}
+                      onFocus={() => setSelectedName(station.name)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelectedName(station.name);
+                        }
+                      }}
+                      className="cursor-pointer outline-none"
+                    >
+                      <title>{station.name}</title>
+                      <circle cx={x} cy={row.y} r={16} fill="transparent" />
+                      {isSelected && (
+                        <circle
+                          cx={x}
+                          cy={row.y}
+                          r={radius + 6}
+                          fill="none"
+                          stroke="#3162a6"
+                          strokeWidth="2"
+                          opacity="0.45"
+                        />
+                      )}
+                      <circle
+                        cx={x}
+                        cy={row.y}
+                        r={radius}
+                        fill={fill}
+                        stroke={stroke}
+                        strokeWidth={station.hub ? 3 : 2}
+                      />
+                      <text
+                        x={x}
+                        y={row.y + 18}
+                        transform={`rotate(-90 ${x} ${row.y + 18})`}
+                        textAnchor="end"
+                        fontSize="10"
+                        fontWeight={station.hub || isSelected ? 800 : 600}
+                        fill={isSelected ? '#0f1f38' : station.etsOnly ? '#7a5900' : '#475569'}
+                        className="select-none"
+                      >
+                        {station.name}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
             );
           })}
-        </div>
-        <p className="mt-3 text-[10px] font-medium text-[#7c8b9d]">{c.anchorNote}</p>
-      </div>
-
-      {/* District-first listing: one card per state, stops in corridor order. */}
-      <div className="mt-6 flex flex-wrap items-end justify-between gap-2">
-        <h3 className="font-display text-sm font-extrabold text-brand-950">{c.districtTitle}</h3>
-        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#94a3b8]">
-          {c.statesLabel} · {ETS_STATIONS.length} {lang === 'bm' ? 'perhentian' : 'stops'}
-        </p>
-      </div>
-
-      <div
-        className={`mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-          compact ? 'lg:grid-cols-3 xl:grid-cols-4' : 'lg:grid-cols-3'
-        }`}
-        role="group"
-        aria-label={c.mapLabel}
-      >
-        {groups.map((group) => (
-          <div
-            key={group.state}
-            className="rounded-md border border-[#dbe4ee] bg-white p-3 shadow-[0_10px_24px_-24px_rgba(15,31,56,0.5)]"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-[#e8eef5] pb-2">
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-brand-800">
-                {stateLabel(group.state, lang)}
-              </p>
-              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[9px] font-bold text-brand-700">
-                {c.stops(group.stations.length)}
-              </span>
-            </div>
-            <div className="relative mt-2">
-              <span
-                className="absolute bottom-2 left-[9px] top-2 w-[2px] rounded-full bg-gradient-to-b from-brand-300 via-brand-500 to-gold-400"
-                aria-hidden="true"
-              />
-              {group.stations.map((station) => {
-                const isSelected = station.name === selected.name;
-                return (
-                  <button
-                    key={station.name}
-                    type="button"
-                    onClick={() => setSelectedName(station.name)}
-                    aria-pressed={isSelected}
-                    className={`relative flex w-full cursor-pointer items-center gap-2 rounded-sm py-[4px] pr-1 text-left outline-none transition hover:bg-brand-50/70 ${
-                      isSelected ? 'bg-brand-50' : ''
-                    }`}
-                  >
-                    <StationDot station={station} selected={isSelected} />
-                    <span
-                      className={`min-w-0 flex-1 truncate text-[11.5px] ${
-                        isSelected ? 'font-extrabold text-brand-900' : 'font-semibold text-[#475569]'
-                      }`}
-                    >
-                      {station.name}
-                    </span>
-                    {station.hub && (
-                      <span className="rounded-full bg-brand-900 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-white">
-                        {lang === 'bm' ? 'Hab' : 'Hub'}
-                      </span>
-                    )}
-                    {station.etsOnly && (
-                      <span className="rounded-full bg-gold-100 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-[#8a5a0a]">
-                        ETS
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+        </svg>
       </div>
 
       <p className="mt-2 text-[10px] font-medium text-[#7c8b9d]">{c.corridorNote}</p>
@@ -399,8 +453,6 @@ export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapPr
             {selected.hub ? c.hubNote : c.sharedNote}
           </p>
         )}
-
-        <p className="mt-2 text-[10px] font-medium text-[#94a3b8]">{c.clickHint}</p>
       </div>
     </div>
   );
