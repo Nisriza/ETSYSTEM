@@ -10,6 +10,8 @@ import { apiFetch } from '../lib/api.ts';
 import DemandInsight from './DemandInsight.tsx';
 import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
+import EtsNetworkMap from './EtsNetworkMap.tsx';
+import EtsTimetable from './EtsTimetable.tsx';
 
 interface PassengerViewProps {
   user: User;
@@ -545,6 +547,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
       <div className="px-4 md:px-8 py-8 max-w-7xl mx-auto" id="passenger-viewport">
         {/* ==================== HOME / SEARCH TAB ==================== */}
         {activeTab === 'search' && (
+          <>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="search-grid">
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 md:p-8" id="predictive-flow-card">
               <div className="mb-6" id="search-flow-header">
@@ -857,6 +860,26 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
               </div>
             </div>
           </div>
+
+          {/* Route network + timetable: what connects where */}
+          <div className="mt-8 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 md:p-7" id="route-network-card">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <span className="bg-indigo-50 border border-indigo-100 text-indigo-600 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md">
+                  {'Corridor map'}
+                </span>
+                <h3 className="font-display text-xl font-bold text-slate-800 mt-2">{'Where ETS connects'}</h3>
+                <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+                  {'Stops are grouped by state from north to south. Tap any stop to see its position on the corridor and the stops either side, then check the timetable for daily departures.'}
+                </p>
+              </div>
+            </div>
+            <EtsNetworkMap lang="en" compact />
+            <div className="mt-6 border-t border-slate-100 pt-5">
+              <EtsTimetable lang="en" compact />
+            </div>
+          </div>
+          </>
         )}
 
         {/* ==================== Note Option Modal ==================== */}
