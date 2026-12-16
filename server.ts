@@ -931,7 +931,7 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
     }
 
     const normalizedDate = normalizeDate(date);
-    const { predictedRidership, demandLevel, std } = await predictRidership(origin, destination, normalizedDate, time);
+    const prediction = await predictRidership(origin, destination, normalizedDate, time);
 
     const db = await getDB();
 
@@ -939,22 +939,36 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
     // Anonymous/guest searches are allowed (user_id nullable).
     try {
       await db.run(
-        `INSERT INTO RouteSearches (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, route_available, search_source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [req.user.role === 'guest' ? null : req.user.id, origin, destination, normalizedDate, time, predictedRidership, demandLevel, null, 'web']
+        INSERT INTO RouteSearches (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, route_available, search_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?),
+        [req.user.role === 'guest' ? null : req.user.id, origin, destination, normalizedDate, time, prediction.predictedRidership ?? null, prediction.demandLevel ?? null, prediction.supported, 'web']
       );
     } catch (e) {
       console.warn('RouteSearches insert skipped:', (e as any)?.message);
     }
 
+    if (!prediction.supported) {
+      return res.status(200).json({
+        supported: false,
+        origin,
+        destination,
+        date: formatDateDMY(normalizedDate),
+        time,
+        predictedRidership: null,
+        demandLevel: null,
+        message: prediction.message || 'Insufficient historical data to generate a reliable prediction for this route.',
+      });
+    }
+
     res.json({
+      supported: true,
       origin,
       destination,
       date: formatDateDMY(normalizedDate),
       time,
-      predictedRidership,
-      demandLevel,
-      confidenceStd: std
+      predictedRidership: prediction.predictedRidership,
+      demandLevel: prediction.demandLevel,
+      confidenceStd: prediction.std
     });
   } catch (error: any) {
     console.error('Ml prediction error:', error);

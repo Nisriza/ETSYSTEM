@@ -36,8 +36,14 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
   const [travelTime, setTravelTime] = useState('08:00');
   const [predicting, setPredicting] = useState(false);
   const [predictionResult, setPredictionResult] = useState<{
-    predictedRidership: number;
-    demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
+    supported?: boolean;
+    predictedRidership: number | null;
+    demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
+    message?: string;
+    origin?: string;
+    destination?: string;
+    date?: string;
+    time?: string;
   } | null>(null);
 
   // Password change states
@@ -291,9 +297,16 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
         })
       });
 
+      const data = await res.json();
       if (res.ok) {
-        setPredictionResult(await res.json());
-        setStep(3);
+        if (data.supported === false) {
+          setPredictionResult(data);
+          setStep(3);
+          showToast(data.message || 'Insufficient historical data to generate a reliable prediction for this route.');
+        } else {
+          setPredictionResult(data);
+          setStep(3);
+        }
       }
     } catch (e) {
       console.error(e);
@@ -737,6 +750,15 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                   </div>
 
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
+                    {predictionResult.supported === false ? (
+                      <div className="w-full">
+                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Prediction unavailable</p>
+                        <h4 className="text-lg font-bold text-slate-900 mt-2">Insufficient historical data</h4>
+                        <p className="text-xs text-slate-600 mt-1">{predictionResult.message || 'Insufficient historical data to generate a reliable prediction for this route.'}</p>
+                        <p className="text-[11px] text-slate-500 mt-2">This station/route exists in the system, but the model has no reliable historical coverage for it. No prediction value is shown to avoid misleading results.</p>
+                      </div>
+                    ) : (
+                      <>
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ridership Forecast'}</p>
                       <h4 className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
@@ -749,11 +771,13 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
 
                     <div className="mt-4 md:mt-0 md:ml-6 flex-1">
                       <DemandInsight
-                        level={predictionResult.demandLevel}
-                        predicted={predictionResult.predictedRidership}
+                        level={predictionResult.demandLevel as any}
+                        predicted={predictionResult.predictedRidership as number}
                         lang="en"
                       />
                     </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Actions (Step 4) */}

@@ -135,17 +135,17 @@ export async function predictRidership(
   destination: string,
   dateStr: string,
   timeStr: string
-): Promise<{ predictedRidership: number; demandLevel: 'Low' | 'Medium' | 'High' | 'Very High'; std?: number }> {
+): Promise<{ supported: boolean; predictedRidership: number | null; demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null; std?: number; message?: string }> {
   const db = await getDB();
 
-  // 1. Holiday Check
+  // 1. Holiday Check (actual DB record; no fabricated holiday)
   const isHolidayRecord = await db.get('SELECT id FROM Holidays WHERE date = ?', [dateStr]);
   const isHolidayFlag = isHolidayRecord ? 1 : 0;
 
   // 2. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
   //    calls ml/predict.py directly.
-  let prediction = 150; // Fallback
+  let prediction = 150; // Fallback only for unexpected runtime errors
   let std = 0;
   try {
     let result: any;
@@ -174,6 +174,18 @@ export async function predictRidership(
       const { stdout } = await execAsync(command);
       result = JSON.parse(stdout.trim());
     }
+
+    // Safety: do not show fabricated predictions for unseen station/route.
+    if (result && result.supported === false) {
+      return {
+        supported: false,
+        predictedRidership: null,
+        demandLevel: null,
+        std: typeof result.std === 'number' ? result.std : 0,
+        message: result.message || 'Insufficient historical data to generate a reliable prediction for this route.',
+      };
+    }
+
     if (result && typeof result.predictedRidership === 'number') {
       prediction = result.predictedRidership;
     }
@@ -184,7 +196,7 @@ export async function predictRidership(
     console.warn("Python prediction fallback triggered (Model might be missing or Python unavailable):", error);
   }
 
-  prediction = Math.max(1, Math.min(prediction, 650));
+  prediction = Math.max(1, Math.min(Math.round(prediction), 650));
 
   // Determine Demand Level Badge
   let demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' = 'Low';
@@ -193,14 +205,9 @@ export async function predictRidership(
   else if (prediction <= 250) demandLevel = 'High';
   else demandLevel = 'Very High';
 
-  return { predictedRidership: prediction, demandLevel, std };
+  return { supported: true, predictedRidership: prediction, demandLevel, std };
 }
 
-/**
- * Triggers the full Machine Learning pipeline asynchronously in background.
- * Uses the uploaded CSV from train/ folder. Spawns the Python training script,
- * captures output, saves metrics when done.
- */
 export function startTraining(): void {
   if (trainingState.isTraining) return;
 
