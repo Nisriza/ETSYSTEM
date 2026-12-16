@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import re
 import gzip
 import pandas as pd
@@ -26,6 +26,36 @@ def parse_hour(time_str):
     return h if 0 <= h <= 23 else 12
 
 
+def load_coverage():
+    for p in [
+        os.path.join(os.path.dirname(__file__), 'route_coverage.json'),
+        os.path.join(os.path.dirname(__file__), 'models', 'route_coverage.json'),
+        os.path.join(os.path.dirname(__file__), 'data', 'processed', 'route_coverage.json'),
+    ]:
+        if os.path.exists(p):
+            try:
+                with open(p, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception:
+                return None
+    return None
+
+
+def is_supported(coverage, origin, destination, model_cols):
+    # Strongest check: explicit route coverage generated from historical training data.
+    if coverage:
+        origins = set(coverage.get('origins', []))
+        dests = set(coverage.get('destinations', []))
+        routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
+        return origin in origins and destination in dests and (origin, destination) in routes
+
+    # Fallback when no coverage artifact exists: require the model to have seen both stations.
+    # This prevents fabricated predictions for completely new stations.
+    origin_col = f'orig_{origin}'
+    dest_col = f'dest_{destination}'
+    return origin_col in model_cols and dest_col in model_cols
+
+
 def predict():
     try:
         origin = sys.argv[1]
@@ -43,7 +73,7 @@ def predict():
         cols_path = os.path.join(ml_dir, 'model_cols.pkl')
 
         if not os.path.exists(model_path) or not os.path.exists(cols_path):
-            print(json.dumps({"predictedRidership": 1})) # Fallback if untrained
+            print(json.dumps({"predictedRidership": 1, "supported": False, "message": "Prediction model is not trained yet."}))
             sys.exit(0)
 
         if model_path.endswith('.gz'):
@@ -52,6 +82,15 @@ def predict():
         else:
             model = joblib.load(model_path)
         model_cols = joblib.load(cols_path)
+
+        coverage = load_coverage()
+        if not is_supported(coverage, origin, destination, model_cols):
+            print(json.dumps({
+                "supported": False,
+                "predictedRidership": None,
+                "message": "Insufficient historical data to generate a reliable prediction for this route."
+            }))
+            return
 
         # Feature extraction
         dt = parse_date(date_str)
@@ -83,10 +122,10 @@ def predict():
         except Exception:
             std = 0.0
         final_prediction = max(10, int(round(pred)))
-        print(json.dumps({"predictedRidership": final_prediction, "std": round(std, 2)}))
+        print(json.dumps({"supported": True, "predictedRidership": final_prediction, "std": round(std, 2)}))
     except Exception as e:
         # Failsafe
-        print(json.dumps({"predictedRidership": 1, "error": str(e)}))
+        print(json.dumps({"supported": False, "predictedRidership": 1, "error": str(e)}))
 
 if __name__ == "__main__":
     predict()

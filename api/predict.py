@@ -1,4 +1,4 @@
-"""Vercel Python function that runs the bundled ridership model.
+﻿"""Vercel Python function that runs the bundled ridership model.
 
 Route: POST /api/predict
 
@@ -29,10 +29,17 @@ _VERSION = 1
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FOREST_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_forest.bin.gz')
 _COLUMNS_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_columns.json')
+_COVERAGE_PATHS = [
+    os.path.join(_PROJECT_ROOT, 'ml', 'route_coverage.json'),
+    os.path.join(_PROJECT_ROOT, 'ml', 'models', 'route_coverage.json'),
+    os.path.join(_PROJECT_ROOT, 'ml', 'data', 'processed', 'route_coverage.json'),
+]
 
 _forest = None
 _columns = None
 _column_index = None
+_coverage = None
+_coverage_loaded = False
 
 
 def _read_array(data, offset, typecode, count):
@@ -101,6 +108,33 @@ def _predict_tree(forest, start, row):
             index = rights[index]
 
 
+def _load_coverage():
+    global _coverage, _coverage_loaded
+    if _coverage_loaded:
+        return _coverage
+    for path in _COVERAGE_PATHS:
+        if os.path.exists(path):
+            try:
+                with open(path, 'r', encoding='utf-8') as f:
+                    _coverage = json.load(f)
+                    break
+            except Exception:
+                _coverage = None
+    _coverage_loaded = True
+    return _coverage
+
+
+def _is_supported(origin, destination, cols):
+    coverage = _load_coverage()
+    if coverage:
+        origins = set(coverage.get('origins', []))
+        dests = set(coverage.get('destinations', []))
+        routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
+        return origin in origins and destination in dests and (origin, destination) in routes
+    # fallback: only allow stations the model actually learned
+    return ('orig_' + origin) in cols and ('dest_' + destination) in cols
+
+
 def _parse_date(value):
     """ISO (YYYY-MM-DD) or day-first (DD/MM/YYYY), matching ml/predict.py."""
     text = str(value or '').strip()
@@ -126,6 +160,13 @@ def run_prediction(payload):
     origin = str(payload.get('origin') or '')
     destination = str(payload.get('destination') or '')
     is_holiday = int(payload.get('isHoliday') or 0)
+
+    if not _is_supported(origin, destination, cols):
+        return {
+            'supported': False,
+            'predictedRidership': None,
+            'message': 'Insufficient historical data to generate a reliable prediction for this route.',
+        }
 
     dt = _parse_date(payload.get('date')) or datetime.now()
     day_of_week = int(dt.weekday())
@@ -171,6 +212,7 @@ def run_prediction(payload):
     # Match the shape returned by the Express route in server.ts so the
     # dashboard can render the result card without any client-side guessing.
     return {
+        'supported': True,
         'origin': origin,
         'destination': destination,
         'date': dt.strftime('%d/%m/%Y'),
@@ -217,11 +259,14 @@ class handler(BaseHTTPRequestHandler):
             payload = json.loads(raw.decode('utf-8') or '{}')
             if not _model_available():
                 result = _error_result(payload, 'Model files are missing.')
+                result['supported'] = False
+                result['predictedRidership'] = None
             else:
                 result = run_prediction(payload)
             status = 200
         except Exception as exc:  # keep the Node caller's fallback path working
             result = _error_result({}, str(exc))
+            result['supported'] = False
             status = 200
         _send(self, status, result)
 

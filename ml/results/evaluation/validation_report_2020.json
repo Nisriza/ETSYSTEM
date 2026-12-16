@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "files": [
+    "train\\ets_2020.csv"
+  ],
+  "rows": 36307,
+  "usable_rows": 36307,
+  "duplicate_rows": 0,
+  "invalid_dates": 0,
+  "invalid_ridership": 0,
+  "missing_route": 0,
+  "date_min": "2020-10-15",
+  "date_max": "2020-12-31",
+  "distinct_origins": 36,
+  "distinct_destinations": 36,
+  "issues": []
+}

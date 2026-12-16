@@ -35,8 +35,14 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
   const [travelTime, setTravelTime] = useState('08:00');
   const [predicting, setPredicting] = useState(false);
   const [predictionResult, setPredictionResult] = useState<{
-    predictedRidership: number;
-    demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
+    supported?: boolean;
+    predictedRidership: number | null;
+    demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
+    message?: string;
+    origin?: string;
+    destination?: string;
+    date?: string;
+    time?: string;
   } | null>(null);
 
   // Password change states
@@ -290,9 +296,16 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
         })
       });
 
+      const data = await res.json();
       if (res.ok) {
-        setPredictionResult(await res.json());
-        setStep(3);
+        if (data.supported === false) {
+          setPredictionResult(data);
+          setStep(3);
+          showToast(data.message || 'Insufficient historical data to generate a reliable prediction for this route.');
+        } else {
+          setPredictionResult(data);
+          setStep(3);
+        }
       }
     } catch (e) {
       console.error(e);
@@ -736,23 +749,34 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                   </div>
 
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
+                    {predictionResult.supported === false ? (
+                      <div className="w-full">
+                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Ramalan tidak tersedia</p>
+                        <h4 className="text-lg font-bold text-slate-900 mt-2">Data sejarah tidak mencukupi</h4>
+                        <p className="text-xs text-slate-600 mt-1">{predictionResult.message || 'Data sejarah tidak mencukupi untuk menjana ramalan yang boleh dipercayai bagi laluan ini.'}</p>
+                        <p className="text-[11px] text-slate-500 mt-2">Stesen/laluan ini wujud dalam sistem, tetapi model tidak mempunyai liputan data sejarah yang mencukupi. Tiada nilai ramalan dipaparkan untuk mengelakkan maklumat mengelirukan.</p>
+                      </div>
+                    ) : (
+                      <>
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ramalan Penumpang'}</p>
                       <h4 className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
                         {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'penumpang/kereta api'}</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">
-                        {'Ang. untuk '}{predictionResult.origin}{' ➔ '}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time}{')'}
+                        {'Anggaran untuk '}{predictionResult.origin}{t(' \u2192 ')}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time}{')'}
                       </p>
                     </div>
 
                     <div className="mt-4 md:mt-0 md:ml-6 flex-1">
                       <DemandInsight
-                        level={predictionResult.demandLevel}
-                        predicted={predictionResult.predictedRidership}
+                        level={predictionResult.demandLevel as any}
+                        predicted={predictionResult.predictedRidership as number}
                         lang="bm"
                       />
                     </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Actions (Step 4) */}
