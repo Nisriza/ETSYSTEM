@@ -939,8 +939,8 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
     // Anonymous/guest searches are allowed (user_id nullable).
     try {
       await db.run(
-        INSERT INTO RouteSearches (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, route_available, search_source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?),
+        `INSERT INTO RouteSearches (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, route_available, search_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [req.user.role === 'guest' ? null : req.user.id, origin, destination, normalizedDate, time, prediction.predictedRidership ?? null, prediction.demandLevel ?? null, prediction.supported, 'web']
       );
     } catch (e) {
