@@ -91,8 +91,9 @@ All values live in `.env.local` for local development (git-ignored). `.env.local
 | `SUPABASE_URL` | ✅ | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Server-only key used by the SQL adapter. **Never** expose it to the browser |
 | `SUPABASE_ANON_KEY` | optional | Used to verify Supabase access tokens in the Google auth bridge (service role also works) |
-| `GOOGLE_CLIENT_ID` | optional | Same OAuth client as Supabase Auth; enables Google Calendar write-back |
-| `GOOGLE_CLIENT_SECRET` | optional | Server-only OAuth secret for Google Calendar write-back |
+| `GOOGLE_CALENDAR_API_KEY` | optional | Reads Google's public "Holidays in Malaysia" calendar into `Holidays` (`GOOGLE_API_KEY` also accepted) |
+| `GOOGLE_CLIENT_ID` | optional | Same OAuth client as Supabase Auth |
+| `GOOGLE_CLIENT_SECRET` | optional | Server-only OAuth secret for Supabase/Google auth |
 | `APP_URL` | optional | Public app URL used in calendar event sources; defaults to `https://etsystem-zeta.vercel.app` |
 | `GEMINI_API_KEY` | optional | Enables the AI assistant and nearby-attraction categories (`gemini-3.5-flash-lite`) |
 | `SESSION_SECRET` | optional | Signs session tokens; use a stable value so sessions survive deploys. Falls back to `SUPABASE_SERVICE_ROLE_KEY` |
