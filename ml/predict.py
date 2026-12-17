@@ -7,6 +7,9 @@ import joblib
 import os
 import json
 
+FALLBACK_RIDERSHIP = 1
+FALLBACK_DEMAND_LEVEL = 'Low'
+
 
 def parse_date(date_str):
     """Parse ISO (YYYY-MM-DD) or day-first (DD/MM/YYYY) dates."""
@@ -56,7 +59,30 @@ def is_supported(coverage, origin, destination, model_cols):
     return origin_col in model_cols and dest_col in model_cols
 
 
+def fallback_result(origin, destination, date_str, time_str, message, source):
+    """Conservative, clearly-labelled estimate for unsupported routes/errors."""
+    return {
+        "supported": False,
+        "isModelPrediction": False,
+        "origin": str(origin or ""),
+        "destination": str(destination or ""),
+        "date": str(date_str or ""),
+        "time": str(time_str or ""),
+        "predictedRidership": None,
+        "demandLevel": None,
+        "estimate": {
+            "predictedRidership": FALLBACK_RIDERSHIP,
+            "demandLevel": FALLBACK_DEMAND_LEVEL,
+            "source": source,
+            "isModelPrediction": False,
+            "message": message,
+        },
+        "message": message,
+    }
+
+
 def predict():
+    origin = destination = date_str = time_str = ''
     try:
         origin = sys.argv[1]
         destination = sys.argv[2]
@@ -73,7 +99,11 @@ def predict():
         cols_path = os.path.join(ml_dir, 'model_cols.pkl')
 
         if not os.path.exists(model_path) or not os.path.exists(cols_path):
-            print(json.dumps({"predictedRidership": 1, "supported": False, "message": "Prediction model is not trained yet."}))
+            print(json.dumps(fallback_result(
+                origin, destination, date_str, time_str,
+                "Prediction model is not trained yet.",
+                "model_unavailable",
+            )))
             sys.exit(0)
 
         if model_path.endswith('.gz'):
@@ -85,11 +115,11 @@ def predict():
 
         coverage = load_coverage()
         if not is_supported(coverage, origin, destination, model_cols):
-            print(json.dumps({
-                "supported": False,
-                "predictedRidership": None,
-                "message": "Insufficient historical data to generate a reliable prediction for this route."
-            }))
+            print(json.dumps(fallback_result(
+                origin, destination, date_str, time_str,
+                "No verified historical pattern for this route yet. Showing a conservative estimate only.",
+                "no_history_fallback",
+            )))
             return
 
         # Feature extraction
@@ -122,10 +152,28 @@ def predict():
         except Exception:
             std = 0.0
         final_prediction = max(10, int(round(pred)))
-        print(json.dumps({"supported": True, "predictedRidership": final_prediction, "std": round(std, 2)}))
+        print(json.dumps({
+            "supported": True,
+            "isModelPrediction": True,
+            "origin": origin,
+            "destination": destination,
+            "date": date_str,
+            "time": time_str,
+            "predictedRidership": final_prediction,
+            "demandLevel": FALLBACK_DEMAND_LEVEL if final_prediction <= 50 else (
+                "Medium" if final_prediction <= 100 else (
+                    "High" if final_prediction <= 250 else "Very High"
+                )
+            ),
+            "std": round(std, 2),
+        }))
     except Exception as e:
-        # Failsafe
-        print(json.dumps({"supported": False, "predictedRidership": 1, "error": str(e)}))
+        # Conservative failsafe, never labelled as a model prediction.
+        print(json.dumps(fallback_result(
+            origin, destination, date_str, time_str,
+            f"Prediction service unavailable. Showing a conservative estimate only: {e}",
+            "error_fallback",
+        )))
 
 if __name__ == "__main__":
     predict()

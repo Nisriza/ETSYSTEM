@@ -37,8 +37,16 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
   const [predicting, setPredicting] = useState(false);
   const [predictionResult, setPredictionResult] = useState<{
     supported?: boolean;
+    isModelPrediction?: boolean;
     predictedRidership: number | null;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
+    estimate?: {
+      predictedRidership: number;
+      demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
+      source: string;
+      isModelPrediction: boolean;
+      message: string;
+    };
     message?: string;
     origin?: string;
     destination?: string;
@@ -302,7 +310,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
         if (data.supported === false) {
           setPredictionResult(data);
           setStep(3);
-          showToast(data.message || 'Insufficient historical data to generate a reliable prediction for this route.');
+          showToast(`No historical model data yet. Conservative estimate: ${data.estimate?.predictedRidership ?? 1} passenger (Low).`);
         } else {
           setPredictionResult(data);
           setStep(3);
@@ -752,10 +760,16 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     {predictionResult.supported === false ? (
                       <div className="w-full">
-                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Prediction unavailable</p>
-                        <h4 className="text-lg font-bold text-slate-900 mt-2">Insufficient historical data</h4>
-                        <p className="text-xs text-slate-600 mt-1">{predictionResult.message || 'Insufficient historical data to generate a reliable prediction for this route.'}</p>
-                        <p className="text-[11px] text-slate-500 mt-2">This station/route exists in the system, but the model has no reliable historical coverage for it. No prediction value is shown to avoid misleading results.</p>
+                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">No historical model data yet</p>
+                        <h4 className="text-2xl font-extrabold text-slate-900 mt-2 font-mono">
+                          {predictionResult.estimate?.predictedRidership ?? 1}
+                          <span className="text-sm font-sans font-medium text-slate-500"> {'passengers/train (estimate)'}</span>
+                        </h4>
+                        <p className="text-xs text-slate-600 mt-1">
+                          Conservative level: <span className="font-bold">{predictionResult.estimate?.demandLevel ?? 'Low'}</span>
+                        </p>
+                        <p className="text-xs text-slate-600 mt-1">{predictionResult.estimate?.message || predictionResult.message || 'No verified historical pattern for this route yet. Showing a conservative estimate only.'}</p>
+                        <p className="text-[11px] text-slate-500 mt-2">This is an estimate, not a trained prediction. It is stored separately from historical ridership and is never used as training data.</p>
                       </div>
                     ) : (
                       <>

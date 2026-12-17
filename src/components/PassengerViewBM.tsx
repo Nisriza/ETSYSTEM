@@ -36,8 +36,16 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
   const [predicting, setPredicting] = useState(false);
   const [predictionResult, setPredictionResult] = useState<{
     supported?: boolean;
+    isModelPrediction?: boolean;
     predictedRidership: number | null;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
+    estimate?: {
+      predictedRidership: number;
+      demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
+      source: string;
+      isModelPrediction: boolean;
+      message: string;
+    };
     message?: string;
     origin?: string;
     destination?: string;
@@ -301,7 +309,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
         if (data.supported === false) {
           setPredictionResult(data);
           setStep(3);
-          showToast(data.message || 'Insufficient historical data to generate a reliable prediction for this route.');
+          showToast(`Tiada data model sejarah lagi. Anggaran konservatif: ${data.estimate?.predictedRidership ?? 1} penumpang (Low).`);
         } else {
           setPredictionResult(data);
           setStep(3);
@@ -751,10 +759,16 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     {predictionResult.supported === false ? (
                       <div className="w-full">
-                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Ramalan tidak tersedia</p>
-                        <h4 className="text-lg font-bold text-slate-900 mt-2">Data sejarah tidak mencukupi</h4>
-                        <p className="text-xs text-slate-600 mt-1">{predictionResult.message || 'Data sejarah tidak mencukupi untuk menjana ramalan yang boleh dipercayai bagi laluan ini.'}</p>
-                        <p className="text-[11px] text-slate-500 mt-2">Stesen/laluan ini wujud dalam sistem, tetapi model tidak mempunyai liputan data sejarah yang mencukupi. Tiada nilai ramalan dipaparkan untuk mengelakkan maklumat mengelirukan.</p>
+                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Tiada data model sejarah lagi</p>
+                        <h4 className="text-2xl font-extrabold text-slate-900 mt-2 font-mono">
+                          {predictionResult.estimate?.predictedRidership ?? 1}
+                          <span className="text-sm font-sans font-medium text-slate-500"> {'penumpang/kereta api (anggaran)'}</span>
+                        </h4>
+                        <p className="text-xs text-slate-600 mt-1">
+                          Tahap konservatif: <span className="font-bold">{predictionResult.estimate?.demandLevel ?? 'Low'}</span>
+                        </p>
+                        <p className="text-xs text-slate-600 mt-1">{predictionResult.estimate?.message || predictionResult.message || 'Tiada corak sejarah yang disahkan lagi untuk laluan ini. Anggaran konservatif dipaparkan.'}</p>
+                        <p className="text-[11px] text-slate-500 mt-2">Ini adalah anggaran, bukan ramalan terlatih. Ia disimpan berasingan daripada data penumpang sejarah dan tidak digunakan sebagai data latihan.</p>
                       </div>
                     ) : (
                       <>
@@ -764,7 +778,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                         {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'penumpang/kereta api'}</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">
-                        {'Anggaran untuk '}{predictionResult.origin}{t(' \u2192 ')}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time}{')'}
+                        {'Anggaran untuk '}{predictionResult.origin}{' \u2192 '}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time}{')'}
                       </p>
                     </div>
 

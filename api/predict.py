@@ -25,6 +25,8 @@ from http.server import BaseHTTPRequestHandler
 
 _MAGIC = b'ETSFORST'
 _VERSION = 1
+_FALLBACK_RIDERSHIP = 1
+_FALLBACK_DEMAND_LEVEL = 'Low'
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FOREST_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_forest.bin.gz')
@@ -154,6 +156,35 @@ def _parse_hour(value):
     return hour if 0 <= hour <= 23 else 12
 
 
+def _fallback_result(payload, message, source):
+    """Conservative, clearly-labelled estimate. Never treated as actual ridership."""
+    display_message = (
+        message
+        if message and message != 'Model files are missing.'
+        else 'No historical model data yet. Showing a conservative estimate only.'
+    )
+    return {
+        'supported': False,
+        'isModelPrediction': False,
+        'origin': str(payload.get('origin') or ''),
+        'destination': str(payload.get('destination') or ''),
+        'date': str(payload.get('date') or ''),
+        'time': str(payload.get('time') or ''),
+        'predictedRidership': None,
+        'demandLevel': None,
+        'estimate': {
+            'predictedRidership': _FALLBACK_RIDERSHIP,
+            'demandLevel': _FALLBACK_DEMAND_LEVEL,
+            'source': source,
+            'isModelPrediction': False,
+            'message': display_message,
+        },
+        'message': display_message,
+        'std': 0,
+        'confidenceStd': 0,
+    }
+
+
 def run_prediction(payload):
     forest, columns, column_index = _load_forest()
 
@@ -161,12 +192,12 @@ def run_prediction(payload):
     destination = str(payload.get('destination') or '')
     is_holiday = int(payload.get('isHoliday') or 0)
 
-    if not _is_supported(origin, destination, cols):
-        return {
-            'supported': False,
-            'predictedRidership': None,
-            'message': 'Insufficient historical data to generate a reliable prediction for this route.',
-        }
+    if not _is_supported(origin, destination, columns):
+        return _fallback_result(
+            payload,
+            'No verified historical pattern for this route yet. Showing a conservative estimate only.',
+            'no_history_fallback',
+        )
 
     dt = _parse_date(payload.get('date')) or datetime.now()
     day_of_week = int(dt.weekday())
@@ -213,6 +244,7 @@ def run_prediction(payload):
     # dashboard can render the result card without any client-side guessing.
     return {
         'supported': True,
+        'isModelPrediction': True,
         'origin': origin,
         'destination': destination,
         'date': dt.strftime('%d/%m/%Y'),
@@ -224,18 +256,10 @@ def run_prediction(payload):
     }
 
 
-def _error_result(payload, message):
-    return {
-        'origin': str(payload.get('origin') or ''),
-        'destination': str(payload.get('destination') or ''),
-        'date': str(payload.get('date') or ''),
-        'time': str(payload.get('time') or ''),
-        'predictedRidership': 1,
-        'demandLevel': 'Low',
-        'std': 0,
-        'confidenceStd': 0,
-        'error': message,
-    }
+def _error_result(payload, message, source='error_fallback'):
+    result = _fallback_result(payload, message, source)
+    result['error'] = message
+    return result
 
 
 def _send(handler, status, payload):
@@ -258,15 +282,12 @@ class handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length) if length else b'{}'
             payload = json.loads(raw.decode('utf-8') or '{}')
             if not _model_available():
-                result = _error_result(payload, 'Model files are missing.')
-                result['supported'] = False
-                result['predictedRidership'] = None
+                result = _error_result(payload, 'Model files are missing.', 'model_unavailable')
             else:
                 result = run_prediction(payload)
             status = 200
         except Exception as exc:  # keep the Node caller's fallback path working
-            result = _error_result({}, str(exc))
-            result['supported'] = False
+            result = _error_result({}, str(exc), 'error_fallback')
             status = 200
         _send(self, status, result)
 

@@ -3,7 +3,9 @@
 -- Run this whole script once in the new Supabase project's SQL Editor.
 --
 -- This is the ONLY schema file needed for a clean install. It replaces the
--- old supabase_schema.sql + supabase_migration_phase1..6.sql sequence.
+-- old migration sequence and already includes: ETS network metadata,
+-- AI destination cache, Google holiday sync, dataset audit, route searches,
+-- and separately stored prediction/fallback results.
 -- ==========================================================
 
 -- ==========================================================
@@ -24,6 +26,12 @@ EXCEPTION
     RAISE EXCEPTION 'exec_sql error: %', SQLERRM;
 END;
 $$;
+
+-- Remove a broken Supabase Auth template trigger that used to block Google
+-- sign-up (it inserted into public.profiles, which this app does not use).
+-- The app creates/links public.Users rows itself in POST /api/auth/supabase.
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+DROP FUNCTION IF EXISTS public.handle_new_user();
 
 -- ==========================================================
 -- 2. TABLES (core tables + per-user Google Calendar connection)
@@ -80,6 +88,28 @@ CREATE TABLE IF NOT EXISTS Routes (
   UNIQUE(origin_station_id, destination_station_id)
 );
 
+-- Points of interest mapped to the nearest station. Curated rows are verified
+-- on file; AI rows are Gemini suggestions cached with a 7-day TTL.
+CREATE TABLE IF NOT EXISTS Destinations (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT DEFAULT 'general',
+  nearest_station_id INTEGER REFERENCES Stations(id) ON DELETE SET NULL,
+  notes TEXT,
+  distance_km NUMERIC(8, 1),
+  source TEXT NOT NULL DEFAULT 'curated',
+  generated_at TIMESTAMPTZ,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_destinations_station ON Destinations (nearest_station_id);
+CREATE INDEX IF NOT EXISTS idx_destinations_name ON Destinations (name);
+CREATE INDEX IF NOT EXISTS idx_destinations_ai_cache
+  ON Destinations (nearest_station_id, source, generated_at);
+
+COMMENT ON COLUMN Destinations.distance_km IS 'Approximate straight-line distance from the nearest station (km)';
+COMMENT ON COLUMN Destinations.source IS 'curated = verified on-file data, ai = Gemini-generated suggestion';
+COMMENT ON COLUMN Destinations.generated_at IS 'When an AI row was generated (7-day cache TTL)';
+
 -- Imported historical ridership dataset used by analytics and retraining.
 CREATE TABLE IF NOT EXISTS Ridership (
   id SERIAL PRIMARY KEY,
@@ -91,6 +121,66 @@ CREATE TABLE IF NOT EXISTS Ridership (
 );
 CREATE INDEX IF NOT EXISTS idx_ridership_origin_dest ON Ridership (origin, destination);
 CREATE INDEX IF NOT EXISTS idx_ridership_date_time ON Ridership (date, time);
+
+-- Dataset upload audit. Historical CSVs remain the source of truth; this table
+-- only records which files were validated/uploaded and by whom.
+CREATE TABLE IF NOT EXISTS DatasetVersions (
+  id SERIAL PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  original_file_name TEXT,
+  uploaded_by INTEGER REFERENCES Users(id) ON DELETE SET NULL,
+  uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  valid_rows INTEGER NOT NULL DEFAULT 0,
+  rejected_rows INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'validated'
+    CHECK (status IN ('pending', 'validating', 'validated', 'imported', 'failed')),
+  source_period_start TEXT,
+  source_period_end TEXT,
+  checksum TEXT,
+  error_summary TEXT,
+  notes TEXT
+);
+
+-- User searches are analytics only. They are NEVER copied into Ridership and
+-- are NEVER used as historical/model training data.
+CREATE TABLE IF NOT EXISTS RouteSearches (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES Users(id) ON DELETE SET NULL,
+  session_id TEXT,
+  origin TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  travel_date TEXT,
+  travel_time TEXT,
+  predicted_ridership INTEGER,
+  demand_level TEXT
+    CHECK (demand_level IN ('Low', 'Medium', 'High', 'Very High')),
+  route_available BOOLEAN,
+  search_source TEXT DEFAULT 'web',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_route_searches_user ON RouteSearches (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_route_searches_route ON RouteSearches (origin, destination, created_at);
+
+-- Every displayed prediction result is stored here, separately from Ridership.
+-- Fallback estimates are explicitly marked is_model_prediction = FALSE.
+CREATE TABLE IF NOT EXISTS PredictionResults (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES Users(id) ON DELETE SET NULL,
+  origin TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  travel_date TEXT,
+  travel_time TEXT,
+  predicted_ridership INTEGER,
+  demand_level TEXT CHECK (demand_level IN ('Low', 'Medium', 'High', 'Very High')),
+  source TEXT NOT NULL DEFAULT 'model',
+  is_model_prediction BOOLEAN NOT NULL DEFAULT TRUE,
+  note TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_prediction_results_user ON PredictionResults (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_prediction_results_route ON PredictionResults (origin, destination, created_at);
+CREATE INDEX IF NOT EXISTS idx_prediction_results_source ON PredictionResults (source, is_model_prediction);
 
 -- Passenger-saved itineraries.
 CREATE TABLE IF NOT EXISTS SavedTrips (
@@ -124,8 +214,9 @@ CREATE TABLE IF NOT EXISTS Feedback (
 CREATE INDEX IF NOT EXISTS idx_feedback_user ON Feedback (user_id, created_at);
 
 -- Holidays stay in the database: the prediction engine reads them to set the
--- is_holiday feature, and the dashboard lists them. Google Calendar can be a
--- source (see external_uid) or a destination, but it cannot replace this table.
+-- is_holiday feature, and the dashboard lists them. The only automated source
+-- is Google's public "Holidays in Malaysia" calendar; no holiday rows are
+-- hardcoded in this schema.
 CREATE TABLE IF NOT EXISTS Holidays (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -294,25 +385,6 @@ JOIN Stations d ON d.name = p.destination
 ON CONFLICT DO NOTHING;
 
 DROP TABLE ets_only_pairs;
-
--- Malaysian public holidays 2026
-INSERT INTO Holidays (name, date, country) VALUES
-  ('Chinese New Year', '2026-02-17', 'Malaysia'),
-  ('Chinese New Year (Day 2)', '2026-02-18', 'Malaysia'),
-  ('Nuzul Al-Quran', '2026-03-06', 'Malaysia'),
-  ('Hari Raya Aidilfitri', '2026-03-20', 'Malaysia'),
-  ('Hari Raya Aidilfitri (Day 2)', '2026-03-21', 'Malaysia'),
-  ('Labour Day', '2026-05-01', 'Malaysia'),
-  ('Wesak Day', '2026-05-31', 'Malaysia'),
-  ('Agong''s Birthday', '2026-06-01', 'Malaysia'),
-  ('Hari Raya Aidiladha', '2026-05-27', 'Malaysia'),
-  ('Awal Muharram', '2026-06-16', 'Malaysia'),
-  ('Maulidur Rasul', '2026-08-25', 'Malaysia'),
-  ('Hari Merdeka (National Day)', '2026-08-31', 'Malaysia'),
-  ('Malaysia Day', '2026-09-16', 'Malaysia'),
-  ('Deepavali', '2026-11-08', 'Malaysia'),
-  ('Christmas Day', '2026-12-25', 'Malaysia')
-ON CONFLICT (name, date) DO NOTHING;
 
 -- ==========================================================
 -- 4. SEED ACCOUNTS (same roles/passwords as before, new usernames)

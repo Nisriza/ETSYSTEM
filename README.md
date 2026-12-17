@@ -16,7 +16,7 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 | Nearby attractions | Click any station in the search sidebar to list tourist attractions near it, sorted by proximity (curated `Destinations` + cached Gemini suggestions) |
 | Travel recommendations | Registered-user card on the passenger front page: restaurants, tourism, scenic views and night markets within 10 km of a station, nearest first; guests see a locked card and must log in |
 | Trip planning | Route availability check, holiday-aware recommendations (**upcoming holidays only**), "consider travelling on …" alternatives, KTMB booking link |
-| Malaysian public holidays | National holidays synced from [Nager.Date](https://date.nager.at), admin-managed state holidays, Google Calendar write-back per user, and a public iCalendar feed as fallback |
+| Malaysian public holidays | Public holidays synced from Google's official "Holidays in Malaysia" calendar, admin-managed state holidays, and a public iCalendar feed |
 | Saved trips & feedback | Passenger saved trips and crowd-level feedback |
 | Operator reports | Monthly report generation and CSV export |
 | Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, dataset upload/validation, model retrain/reset/download |
@@ -56,9 +56,10 @@ cp .env.example .env.local     # Windows: copy .env.example .env.local
 ```
 
 Run **one** file in the Supabase **SQL Editor**: `supabase_schema.sql`. It creates the
-`exec_sql` RPC, all 8 tables, indexes, the station/route/holiday seed data, and the
-three seed accounts below. The old `supabase_migration_phase1..6.sql` files are no
-longer needed and can be ignored.
+`exec_sql` RPC, all tables and indexes, the 44-station ETS network and routes, and the
+three seed accounts below. Holiday rows are intentionally **not** seeded; they are
+imported from Google's public holiday calendar. All old `supabase_migration_*.sql`
+files have been removed.
 
 | Role | Username | Password |
 |---|---|---|
@@ -145,7 +146,7 @@ Nothing else in the app changed: every protected route still uses the existing `
 2. **Authentication → URL Configuration**:
    - Site URL: `https://etsystem-zeta.vercel.app`
    - Redirect URLs: `http://localhost:3000`, `http://localhost:3000/bm`, `https://etsystem-zeta.vercel.app`, `https://etsystem-zeta.vercel.app/bm`
-3. `supabase_schema.sql` already contains every column the Google bridge needs (`email`, `supabase_uid`, `auth_provider`, `avatar_url`) and the tutorial columns (`login_count`, `tutorial_completed`). Also run `supabase_migration_attractions.sql` once — it only adds cache columns to the existing `Destinations` table.
+3. `supabase_schema.sql` already contains every column the Google bridge needs (`email`, `supabase_uid`, `auth_provider`, `avatar_url`), the tutorial columns (`login_count`, `tutorial_completed`), and the `Destinations` AI cache columns.
 4. Copy **Project URL** and the **anon** key into `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and `SUPABASE_ANON_KEY` on Vercel; copy the **service_role** key into `SUPABASE_SERVICE_ROLE_KEY` only (never into a `VITE_` variable).
 
 The button is rendered on **both** login screens (`/` and `/bm`). If the `VITE_` values were not present when Vercel built the SPA, the browser asks `GET /api/auth/config` for the public URL/anon key, so Google sign-in still works instead of disappearing from one build. Only the anon key is ever returned — never the service-role key.
@@ -163,14 +164,10 @@ The button is rendered on **both** login screens (`/` and `/bm`). If the `VITE_`
 
 ## Public holidays and Google Calendar
 
-**Keep the `Holidays` table.** It is not just a display list: `predictRidership()` reads it to set the `is_holiday` feature, and the passenger/admin views list the same rows. Google Calendar cannot replace it because the prediction engine must work offline and without a user signed into Google.
+**Keep the `Holidays` table.** It is not just a display list: `predictRidership()` reads it to set the `is_holiday` feature, and the passenger/admin views list the same rows. Google Calendar is the **only automated holiday source**: the server reads Google's public "Holidays in Malaysia" calendar and upserts those dates into this table. No Nager.Date or other holiday API is used, and no holiday rows are hardcoded in the SQL schema.
 
-There are two ways to get holidays into Google Calendar:
-
-1. **OAuth write-back (preferred).** A signed-in user connects their own Google account from **Holidays & Recommendations → Google Calendar**. The app stores a refresh token server-side and creates date-long events in the user's `primary` calendar with the `calendar.events` scope. Users can add a single holiday, sync all upcoming holidays, remove one, or disconnect.
-2. **iCalendar feed (fallback).** The app publishes the table as an iCalendar feed and Google Calendar subscribes to it. This works without OAuth and is shown in the same card.
-
-The `Holidays` table remains the source of truth for the prediction model in both cases.
+- **Read-only Google sync:** admin or passenger uses **Sync holidays from Google Calendar**. `GOOGLE_CALENDAR_API_KEY` is required; no OAuth consent or user Google account is involved.
+- **iCalendar subscription:** the app publishes the table as an iCalendar feed so Google Calendar can display the same holidays.
 
 ```text
 GET /api/holidays.ics                 # all holidays
@@ -180,35 +177,16 @@ GET /api/holidays.ics?state=Selangor  # national + that state
 
 - In **Admin → Holidays → Copy Google Calendar feed URL**, copy the link.
 - In Google Calendar: **Other calendars → From URL**, paste the link, then **Add calendar**.
-- Changes made in the admin holiday form (add/edit/delete or **Sync** from Nager.Date) appear in the subscribed calendar after Google's next refresh (usually minutes to a few hours).
-
-National holidays are still imported from **[Nager.Date](https://date.nager.at)** (`GET /api/v3/PublicHolidays/{year}/MY`), called server-side. Nager.Date needs no API key and no per-user consent. State-level holidays are entered manually by an admin (`Holidays.state`, default `ALL`).
 
 Endpoints:
 
 - `GET /api/holidays?scope=year` — this year's national holidays (ISO dates)
 - `GET /api/holidays?scope=year&state=Selangor` — national **plus** that state's holidays
-- `POST /api/admin/holidays/sync` — admin-only, imports the current year from Nager.Date. Existing rows are never overwritten, and the upstream response is cached for one hour. The **Sync holidays** button in Admin → Holidays calls this.
-- `GET /api/holidays.ics` — public iCalendar feed for Google Calendar / Apple Calendar.
+- `GET /api/calendar/google/status` — sync status, calendar ID and imported holiday count
+- `POST /api/calendar/google/sync-holidays` — imports the selected year from Google's public calendar. Existing rows are never overwritten (`source = 'google'`).
+- `GET /api/holidays.ics` — public iCalendar feed for Google Calendar / Apple Calendar
 
-Google Calendar write-back endpoints (registered users only; guests receive `403`):
-
-- `POST /api/calendar/google/connect` — stores the refresh token once after the OAuth redirect (profile and `calendar.events` scope).
-- `GET /api/calendar/google/status` — connection state, Google email and events added.
-- `POST /api/calendar/google/holidays/:id` — create one holiday event.
-- `DELETE /api/calendar/google/holidays/:id` — remove that event.
-- `POST /api/calendar/google/sync-holidays` — add all upcoming holidays (max 60), skipping ones already added.
-- `POST /api/calendar/google/disconnect` — delete stored tokens and the holiday → event map.
-
-Setup:
-
-1. Run `supabase_migration_google_calendar.sql` in the Supabase SQL editor.
-2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the server (same OAuth client as Supabase Auth).
-3. Enable **Google Calendar API** in Google Cloud Console and add `https://www.googleapis.com/auth/calendar.events` to the OAuth consent screen scopes.
-4. Set `APP_URL` (defaults to `https://etsystem-zeta.vercel.app`) so event sources link back to the app.
-5. Users must click **Connect Google Calendar** once and choose **Allow** so Google issues a refresh token. If a refresh token is not returned, revoke the app at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and reconnect.
-
-Without the Google credentials, the card still offers the ICS feed and shows a "calendar write-back is not configured" note.
+Setup: set `GOOGLE_CALENDAR_API_KEY` (or `GOOGLE_API_KEY`) on the server with the Google Calendar API enabled. Without it, the sync button reports that Google Calendar sync is not configured and the existing `Holidays` rows are left unchanged.
 
 ---
 
@@ -247,7 +225,7 @@ Without the Google credentials, the card still offers the ICS feed and shows a "
 - **API:** `GET /api/stations/:id/recommendations?category=restaurant&radius_km=10` (registered users only; radius is clamped to 1–50 km, results to 10). `GET /api/stations/:id/attractions?category=food` remains the broader, guest-accessible endpoint. Both responses merge:
   1. curated rows from the `Destinations` table (`nearest_station_id`), marked **On file**, and
   2. AI-generated suggestions from Gemini (`name, category, distance_km, description`, max 12), cached in the same `Destinations` table (`source = 'ai'`) with a 7-day TTL so serverless functions never write to disk. Admins can force a refresh with `?refresh=1`.
-- **Requires** `GEMINI_API_KEY` in Vercel environment variables (free key: [Google AI Studio](https://aistudio.google.com/apikey)) and `supabase_migration_attractions.sql` to have been run. Without a key the card shows curated rows only, or a friendly "not configured" note — nothing breaks.
+- **Requires** `GEMINI_API_KEY` in Vercel environment variables (free key: [Google AI Studio](https://aistudio.google.com/apikey)). Without a key the card shows curated rows only, or a friendly "not configured" note — nothing breaks.
 
 ---
 
@@ -265,6 +243,12 @@ date,actual_ridership,predicted_ridership,error,demand_level
 - Admin → Model shows the **Per-Date Demand Forecast** panel (latest 12 dates + bands + forecast MAE) and a **Download CSV** button. API: `GET /api/admin/predictions.csv` (download) and `GET /api/admin/predictions/summary` (preview), both admin-only.
 - The model used for this (`ml/model_daily.pkl`) is separate from the route model; `/api/predict` and the search flow are untouched.
 - Both artifacts are gitignored runtime outputs and, like the pickled `model.pkl`, need a persistent disk on the API host to survive redeploys.
+
+---
+
+## Google Colab training
+
+Open `ml/ETS_Training_Colab.ipynb` in [Google Colab](https://colab.research.google.com/). It mounts Drive, installs `ml/requirements.txt`, validates `train/ets_YYYY.csv`, preprocesses it, trains the chronological Random Forest, compares it with a mean baseline, prints MAE/RMSE/R², exports the Vercel-safe `ml/model_forest.bin.gz` + `ml/model_columns.json`, and downloads the artifacts. User searches and fallback estimates are never part of training.
 
 ---
 
@@ -303,10 +287,9 @@ Vite bakes `VITE_*` values into the bundle at build time, so **redeploy with a r
 
 ### 2. Supabase setup
 
-1. Run `supabase_schema.sql` once in the Supabase SQL Editor.
-2. Run `supabase_migration_attractions.sql` once. It only extends the existing `Destinations` table (cache columns for AI rows) — no new table.
-3. Supabase → Auth → URL Configuration: Site URL `https://etsystem-zeta.vercel.app`; add both `https://etsystem-zeta.vercel.app` and `https://etsystem-zeta.vercel.app/bm` to Redirect URLs.
-4. Google Cloud Console → Credentials → OAuth client: add `https://<project-ref>.supabase.co/auth/v1/callback` to Authorized redirect URIs. If the consent screen is in testing mode, add the tester's Google account or publish the app.
+1. Run `supabase_schema.sql` once in the Supabase SQL Editor. It is the only SQL file needed.
+2. Supabase → Auth → URL Configuration: Site URL `https://etsystem-zeta.vercel.app`; add both `https://etsystem-zeta.vercel.app` and `https://etsystem-zeta.vercel.app/bm` to Redirect URLs.
+3. Google Cloud Console → Credentials → OAuth client: add `https://<project-ref>.supabase.co/auth/v1/callback` to Authorized redirect URIs. If the consent screen is in testing mode, add the tester's Google account or publish the app.
 
 ### 3. Build & verify
 
@@ -354,13 +337,12 @@ src/
   lib/predictor.ts            Model metrics, training orchestration, Python invocation
   db/sqlite.ts                Supabase SQL adapter (exec_sql RPC)
 api/                          Vercel functions: index.ts (Express), predict.py, requirements.txt
-ml/                           train.py / predict.py / model artefacts (bundled with predict.py)
-  requirements.txt            Pinned Python deps (local ML scripts)
+ml/                           predict.py, export_forest.py, model artefacts, training pipeline
+  training/                   01_validate → 05_generate_predictions.py
+  ETS_Training_Colab.ipynb     Google Colab training notebook
+  requirements.txt            Pinned Python deps (local/Colab training)
 public/icons/                 Generated PWA icons
-supabase_schema.sql           Fresh schema + seed data
-supabase_migration_ets_network.sql    Adds ETS station metadata + the 44-stop network
-supabase_migration_attractions.sql  Adds the AI cache columns to Destinations
-supabase_migration_google_calendar.sql  Per-user Google Calendar tokens + event map
+supabase_schema.sql           ONLY schema: all tables, indexes, ETS network and seed accounts
 vite.config.ts                Vite + VitePWA configuration
 vercel.json                   Vercel build, function and SPA rewrite config
 ```
@@ -382,13 +364,13 @@ vercel.json                   Vercel build, function and SPA rewrite config
 | Tutorial never opens automatically | Check `Users.login_count` is not `null`; `supabase_schema.sql` sets it to `0` for the seed accounts. Users can still open it from **Help** |
 | Tutorial reopens on every refresh | The per-session guard only lasts for the tab session. Close/skip the tutorial once so `tutorial_completed` is stored (this now sends the bearer token) |
 | Install button shows instructions instead of a prompt | Expected on iOS/iPadOS/Safari and other non-Chromium browsers. Chromium on `https://`/`localhost` shows the native prompt when the app is installable |
-| Holidays list empty | Admin → Holidays → **Sync … Holidays**, or check that the `Holidays` table has rows |
+| Holidays list empty | Admin → Holidays → **Sync Google Holidays**, and confirm `GOOGLE_CALENDAR_API_KEY` / `GOOGLE_API_KEY` is set |
 | `redirect_uri_mismatch` from Google | The Google client's redirect URI must be `https://<ref>.supabase.co/auth/v1/callback` |
 | Google sign-in returns to the app but shows "did not finish" | Supabase → Auth → URL Configuration must list `https://etsystem-zeta.vercel.app` and `/bm`; the Vercel function needs `SUPABASE_URL` + `SUPABASE_ANON_KEY` for `POST /api/auth/supabase`. Check the browser console for the `[auth]` line and Vercel function logs for the real reason |
 | An old bundle keeps loading after a fix (PWA / hard refresh not enough) | Open the app with **`?reset=1`** (e.g. `http://localhost:3000/?reset=1`). It unregisters service workers, clears Cache Storage and reloads clean |
-| Nearby attraction categories are empty | `GEMINI_API_KEY` missing, or `supabase_migration_attractions.sql` has not been run; check the API function logs |
-| Travel recommendations show a lock after signing in | The card only unlocks for a registered `passenger` (not a guest). Use **Sign In / Register**; if it still fails, check that the bearer token reaches `GET /api/stations/:id/recommendations` and that `supabase_migration_ets_network.sql` has run |
-| Google Calendar says "not connected" after choosing Allow | Google did not return a refresh token. Revoke the app at myaccount.google.com/permissions, then reconnect. If the API returns `calendar_not_connected`, run `supabase_migration_google_calendar.sql` |
-| Google Calendar "server is not configured" | Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (same OAuth client as Supabase), enable the Google Calendar API, and redeploy. The ICS feed still works without them |
+| Nearby attraction categories are empty | `GEMINI_API_KEY` missing; check the API function logs |
+| Travel recommendations show a lock after signing in | The card only unlocks for a registered `passenger` (not a guest). Use **Sign In / Register**; if it still fails, check that the bearer token reaches `GET /api/stations/:id/recommendations` and that `supabase_schema.sql` has run |
+| Google Calendar holiday sync says "not configured" | Set `GOOGLE_CALENDAR_API_KEY` (or `GOOGLE_API_KEY`) with the Calendar API enabled and redeploy. The ICS feed still works without it |
+| Google sign-in says "not connected" | Check `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and the Supabase Google provider configuration |
 | Hosted admin retrain/upload returns `501` | Expected: those actions need a writable filesystem and are local-only. Use `npm run dev` for them |
-| Predictions fall back to statistics | `api/predict.py` failed or `ml/model_forest.bin.gz` was not bundled; check the Python function logs |
+| Prediction shows "No historical model data yet / Low = 1" | The route has no verified historical coverage, or `api/predict.py` / `ml/model_forest.bin.gz` failed. This is a labelled estimate stored in `PredictionResults`, never in `Ridership` or training data |

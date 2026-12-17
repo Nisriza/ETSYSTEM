@@ -77,9 +77,21 @@ python ml/training/04_evaluate_model.py --metrics ml/results/evaluation/metrics.
 ```powershell
 python ml/training/05_generate_predictions.py --origin "KL Sentral" --destination "Ipoh" --date "2026-12-20" --time "08:00:00" --is-holiday 0
 ```
-If the route/station has no historical coverage, it returns:
+If the route/station has no historical coverage, it returns a clearly labelled conservative estimate. The number is stored in `PredictionResults`, never in `Ridership` or training data:
 ```json
-{"supported": false, "message": "Insufficient historical data to generate a reliable prediction for this route."}
+{
+  "supported": false,
+  "isModelPrediction": false,
+  "predictedRidership": null,
+  "demandLevel": null,
+  "estimate": {
+    "predictedRidership": 1,
+    "demandLevel": "Low",
+    "source": "no_history_fallback",
+    "isModelPrediction": false,
+    "message": "No verified historical pattern for this route yet. Showing a conservative estimate only."
+  }
+}
 ```
 
 ## Run the existing app predictor (local)
@@ -95,13 +107,10 @@ npm run dev
 ```
 
 ## Google Colab
-1. Upload the repo or the `train/` CSVs + `ml/training/` scripts.
-2. Install deps: `pip install pandas numpy scikit-learn joblib matplotlib`
-3. Run the same commands (use `!python ...`).
-4. Download `ml/models/model.pkl`, `ml/models/model_cols.pkl`, `ml/models/route_coverage.json`, and `ml/results/evaluation/*`.
+Open `ml/ETS_Training_Colab.ipynb` in Google Colab. It clones this repo, installs `ml/requirements.txt`, validates and preprocesses `train/ets_YYYY.csv`, trains with a chronological split, prints MAE/RMSE/R² against a baseline, exports `ml/model_forest.bin.gz` + `ml/model_columns.json`, and downloads the artifacts. For a private repo, add a GitHub token to the clone URL in the second cell.
 
 ## Important limitations (honest)
-- Predictions are only reliable for origin-destination routes present in historical training data. New stations/routes with no history are rejected as unsupported.
+- Predictions are only reliable for origin-destination routes present in historical training data. New stations/routes with no history receive a labelled conservative estimate (`Low`, 1 passenger) that is never treated as a trained prediction.
 - The historical dataset contains date/time/origin/destination/ridership_count rows. The model predicts ridership for the selected route/date/time context; it is a demand estimate, not a guaranteed seat count.
 - Do not retrain on user searches or predicted values.
 - Vercel cannot run long training jobs; train locally/Colab, then deploy the approved model artifacts.

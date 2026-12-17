@@ -285,14 +285,14 @@ export default function AdminView({ user, token }: AdminViewProps) {
   };
 
   /**
-   * Pulls the current year's Malaysian national holidays from Nager.Date.
-   * Existing rows are left untouched so admin edits (and the seeded rows) are
-   * never overwritten by a sync.
+   * Pulls the current year's Malaysian public holidays from Google's official
+   * holiday calendar. Existing rows are left untouched so admin edits and
+   * state-level holidays are never overwritten.
    */
   const handleSyncHolidays = async () => {
     setSyncingHolidays(true);
     try {
-      const res = await apiFetch('/api/admin/holidays/sync', {
+      const res = await apiFetch('/api/calendar/google/sync-holidays', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -304,7 +304,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
       if (res.ok) {
         showToast(
           `Synced ${data.fetched ?? 0} holidays for ${data.year ?? new Date().getFullYear()}: ` +
-          `${data.inserted ?? 0} added, ${data.skipped ?? 0} already present.`
+          `${data.created ?? 0} added, ${data.skipped ?? 0} already present.`
         );
         fetchHolidays();
       } else {
@@ -1294,7 +1294,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
               <div className="mt-8 border-t border-slate-100 pt-6" id="static-holiday-note">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{'Sync National Holidays'}</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
-                  {'Import the official Malaysian national holidays for this year from Nager.Date. Existing entries are never overwritten, so your own edits and state-level holidays stay intact.'}
+                  {'Import Malaysian public holidays for this year from Google’s official holiday calendar. Existing entries are never overwritten, so your own edits and state-level holidays stay intact.'}
                 </p>
                 <button
                   id="btn-sync-holidays"

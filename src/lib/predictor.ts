@@ -130,12 +130,56 @@ export function resetModel(): ModelMetrics {
  * Runs a prediction for a route based on date, time, origin, and destination.
  * We invoke the local Python script `ml/predict.py` using Child Process.
  */
+export type DemandLevel = 'Low' | 'Medium' | 'High' | 'Very High';
+
+export interface PredictionEstimate {
+  predictedRidership: number;
+  demandLevel: DemandLevel;
+  source: string;
+  isModelPrediction: false;
+  message: string;
+}
+
+export interface PredictionResult {
+  supported: boolean;
+  isModelPrediction: boolean;
+  predictedRidership: number | null;
+  demandLevel: DemandLevel | null;
+  std?: number;
+  message?: string;
+  estimate?: PredictionEstimate;
+}
+
+function fallbackPrediction(
+  origin: string,
+  destination: string,
+  dateStr: string,
+  timeStr: string,
+  message: string,
+  source: string
+): PredictionResult {
+  return {
+    supported: false,
+    isModelPrediction: false,
+    predictedRidership: null,
+    demandLevel: null,
+    message,
+    estimate: {
+      predictedRidership: 1,
+      demandLevel: 'Low',
+      source,
+      isModelPrediction: false,
+      message,
+    },
+  };
+}
+
 export async function predictRidership(
   origin: string,
   destination: string,
   dateStr: string,
   timeStr: string
-): Promise<{ supported: boolean; predictedRidership: number | null; demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null; std?: number; message?: string }> {
+): Promise<PredictionResult> {
   const db = await getDB();
 
   // 1. Holiday Check (actual DB record; no fabricated holiday)
@@ -145,8 +189,9 @@ export async function predictRidership(
   // 2. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
   //    calls ml/predict.py directly.
-  let prediction = 150; // Fallback only for unexpected runtime errors
+  let prediction = 1; // Only used when the model actually returned a number.
   let std = 0;
+  let runtimeFallbackMessage: string | null = null;
   try {
     let result: any;
     if (process.env.VERCEL || process.env.VERCEL_ENV) {
@@ -175,15 +220,20 @@ export async function predictRidership(
       result = JSON.parse(stdout.trim());
     }
 
-    // Safety: do not show fabricated predictions for unseen station/route.
+    // Unsupported route: keep the model result empty and expose a labelled estimate.
     if (result && result.supported === false) {
-      return {
-        supported: false,
-        predictedRidership: null,
-        demandLevel: null,
-        std: typeof result.std === 'number' ? result.std : 0,
-        message: result.message || 'Insufficient historical data to generate a reliable prediction for this route.',
-      };
+      const message = result.message || 'No verified historical pattern for this route yet. Showing a conservative estimate only.';
+      const fallback = fallbackPrediction(origin, destination, dateStr, timeStr, message, 'no_history_fallback');
+      if (result.estimate && typeof result.estimate.predictedRidership === 'number') {
+        fallback.estimate = {
+          predictedRidership: Math.max(1, Math.round(result.estimate.predictedRidership)),
+          demandLevel: result.estimate.demandLevel || 'Low',
+          source: result.estimate.source || 'no_history_fallback',
+          isModelPrediction: false,
+          message: result.estimate.message || message,
+        };
+      }
+      return fallback;
     }
 
     if (result && typeof result.predictedRidership === 'number') {
@@ -193,19 +243,30 @@ export async function predictRidership(
       std = result.std;
     }
   } catch (error) {
-    console.warn("Python prediction fallback triggered (Model might be missing or Python unavailable):", error);
+    runtimeFallbackMessage = 'Prediction service is unavailable. Showing a conservative estimate only.';
+    console.warn('Prediction fallback triggered (model/Python unavailable):', error);
+  }
+
+  if (runtimeFallbackMessage) {
+    return fallbackPrediction(origin, destination, dateStr, timeStr, runtimeFallbackMessage, 'error_fallback');
   }
 
   prediction = Math.max(1, Math.min(Math.round(prediction), 650));
 
   // Determine Demand Level Badge
-  let demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' = 'Low';
+  let demandLevel: DemandLevel = 'Low';
   if (prediction <= 50) demandLevel = 'Low';
   else if (prediction <= 100) demandLevel = 'Medium';
   else if (prediction <= 250) demandLevel = 'High';
   else demandLevel = 'Very High';
 
-  return { supported: true, predictedRidership: prediction, demandLevel, std };
+  return {
+    supported: true,
+    isModelPrediction: true,
+    predictedRidership: prediction,
+    demandLevel,
+    std,
+  };
 }
 
 export function startTraining(): void {

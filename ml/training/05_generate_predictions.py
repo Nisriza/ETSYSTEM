@@ -44,13 +44,24 @@ def main() -> None:
         dests = set(cov.get("destinations", []))
         routes = {(r["origin"], r["destination"]) for r in cov.get("routes", [])}
         if args.origin not in origins or args.destination not in dests or (args.origin, args.destination) not in routes:
+            message = "No verified historical pattern for this route yet. Showing a conservative estimate only."
             result = {
                 "supported": False,
+                "isModelPrediction": False,
                 "origin": args.origin,
                 "destination": args.destination,
                 "date": args.date,
                 "time": args.time,
-                "message": "Insufficient historical data to generate a reliable prediction for this route.",
+                "predictedRidership": None,
+                "demandLevel": None,
+                "estimate": {
+                    "predictedRidership": 1,
+                    "demandLevel": "Low",
+                    "source": "no_history_fallback",
+                    "isModelPrediction": False,
+                    "message": message,
+                },
+                "message": message,
             }
             out = Path(args.out)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -81,6 +92,7 @@ def main() -> None:
     level = "Low" if predicted <= 50 else "Medium" if predicted <= 100 else "High" if predicted <= 250 else "Very High"
     result = {
         "supported": True,
+        "isModelPrediction": True,
         "origin": args.origin,
         "destination": args.destination,
         "date": dt.strftime("%Y-%m-%d"),

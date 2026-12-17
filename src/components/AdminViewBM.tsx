@@ -285,13 +285,13 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   };
 
   /**
-   * Menarik cuti umum kebangsaan Malaysia tahun semasa daripada Nager.Date.
+   * Menarik cuti umum Malaysia tahun semasa daripada kalendar cuti rasmi Google.
    * Baris sedia ada tidak diubah supaya suntingan admin dan cuti negeri kekal.
    */
   const handleSyncHolidays = async () => {
     setSyncingHolidays(true);
     try {
-      const res = await apiFetch('/api/admin/holidays/sync', {
+      const res = await apiFetch('/api/calendar/google/sync-holidays', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -303,7 +303,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       if (res.ok) {
         showToast(
           `Berjaya selaras ${data.fetched ?? 0} cuti untuk ${data.year ?? new Date().getFullYear()}: ` +
-          `${data.inserted ?? 0} ditambah, ${data.skipped ?? 0} sudah wujud.`
+          `${data.created ?? 0} ditambah, ${data.skipped ?? 0} sudah wujud.`
         );
         fetchHolidays();
       } else {
@@ -1293,7 +1293,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
               <div className="mt-8 border-t border-slate-100 pt-6" id="static-holiday-note">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{'Selaras Cuti Kebangsaan'}</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
-                  {'Import cuti umum kebangsaan Malaysia tahun ini daripada Nager.Date. Entri sedia ada tidak akan ditimpa, jadi suntingan anda dan cuti negeri kekal selamat.'}
+                  {'Import cuti umum Malaysia tahun ini daripada kalendar cuti rasmi Google. Entri sedia ada tidak akan ditimpa, jadi suntingan anda dan cuti negeri kekal selamat.'}
                 </p>
                 <button
                   id="btn-sync-holidays"

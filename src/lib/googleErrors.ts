@@ -45,7 +45,7 @@ const COPY = {
 
     migrationTitle: 'Database update required',
     migrationMsg: 'The account database is missing the Google sign-in columns.',
-    migrationHint: 'Fix: run supabase_migration_phase5.sql in the Supabase SQL Editor.',
+    migrationHint: 'Fix: run supabase_schema.sql in the Supabase SQL Editor.',
 
     configTitle: 'Google sign-in is not configured',
     configMsg:
@@ -106,7 +106,7 @@ const COPY = {
 
     migrationTitle: 'Kemas kini pangkalan data diperlukan',
     migrationMsg: 'Pangkalan data akaun tiada lajur untuk log masuk Google.',
-    migrationHint: 'Penyelesaian: jalankan supabase_migration_phase5.sql dalam Supabase SQL Editor.',
+    migrationHint: 'Penyelesaian: jalankan supabase_schema.sql dalam Supabase SQL Editor.',
 
     configTitle: 'Log masuk Google belum dikonfigurasikan',
     configMsg:
