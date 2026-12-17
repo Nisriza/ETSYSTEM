@@ -80,7 +80,6 @@ const COPY = {
     categoryPlaceholder: 'Choose a category',
     start: 'Start AI chat',
     chatTitle: 'Travel chat',
-    chatHint: 'Ask a follow-up, e.g. “Any seafood restaurants?”',
     inputPlaceholder: 'Ask about places near this station…',
     send: 'Send',
     change: 'Change station',
@@ -94,7 +93,6 @@ const COPY = {
     onFile: 'On file',
     aiOffline: 'Gemini is not configured, so these are on-file places only.',
     distanceUnknown: 'On file',
-    disclaimer: 'Distances are approximate. Check opening hours before travelling.',
   },
   bm: {
     title: 'Penjelajah AI berdekatan',
@@ -110,7 +108,6 @@ const COPY = {
     categoryPlaceholder: 'Pilih kategori',
     start: 'Mulakan sembang AI',
     chatTitle: 'Sembang perjalanan',
-    chatHint: 'Tanya soalan susulan, cth. “Ada restoran makanan laut?”',
     inputPlaceholder: 'Tanya tentang tempat berhampiran stesen ini…',
     send: 'Hantar',
     change: 'Tukar stesen',
@@ -124,7 +121,6 @@ const COPY = {
     onFile: 'Dalam rekod',
     aiOffline: 'Gemini belum dikonfigurasikan, jadi ini hanya tempat dalam rekod.',
     distanceUnknown: 'Dalam rekod',
-    disclaimer: 'Jarak adalah anggaran. Semak waktu operasi sebelum bertolak.',
   },
 } as const;
 
@@ -549,8 +545,6 @@ export default function AttractionChat({
                 {c.send}
               </button>
             </form>
-            <p className="mt-2 text-[9px] text-slate-400">{c.chatHint}</p>
-            <p className="mt-1 text-[9px] leading-relaxed text-slate-400">{c.disclaimer}</p>
           </div>
         )}
       </div>

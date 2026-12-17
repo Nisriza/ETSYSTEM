@@ -934,6 +934,16 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
     const prediction = await predictRidership(origin, destination, normalizedDate, time);
 
     const db = await getDB();
+    const userId = req.user.role === 'guest' ? null : req.user.id;
+    const resultRidership = prediction.supported
+      ? prediction.predictedRidership
+      : (prediction.estimate?.predictedRidership ?? 1);
+    const resultLevel = prediction.supported
+      ? prediction.demandLevel
+      : (prediction.estimate?.demandLevel ?? 'Low');
+    const resultSource = prediction.supported
+      ? 'model'
+      : (prediction.estimate?.source ?? 'fallback');
 
     // Log the search (not verified training data) for analytics and future evaluation.
     // Anonymous/guest searches are allowed (user_id nullable).
@@ -941,27 +951,59 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
       await db.run(
         `INSERT INTO RouteSearches (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, route_available, search_source)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [req.user.role === 'guest' ? null : req.user.id, origin, destination, normalizedDate, time, prediction.predictedRidership ?? null, prediction.demandLevel ?? null, prediction.supported, 'web']
+        [userId, origin, destination, normalizedDate, time, prediction.predictedRidership ?? null, prediction.demandLevel ?? null, prediction.supported, 'web']
       );
     } catch (e) {
       console.warn('RouteSearches insert skipped:', (e as any)?.message);
     }
 
+    // Every displayed result lives here, separate from historical Ridership.
+    // Fallback estimates are explicitly marked as NOT model predictions.
+    try {
+      await db.run(
+        `INSERT INTO PredictionResults (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, source, is_model_prediction, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          userId,
+          origin,
+          destination,
+          normalizedDate,
+          time,
+          resultRidership,
+          resultLevel,
+          resultSource,
+          prediction.supported,
+          prediction.message ?? null,
+        ]
+      );
+    } catch (e) {
+      console.warn('PredictionResults insert skipped:', (e as any)?.message);
+    }
+
     if (!prediction.supported) {
       return res.status(200).json({
         supported: false,
+        isModelPrediction: false,
         origin,
         destination,
         date: formatDateDMY(normalizedDate),
         time,
         predictedRidership: null,
         demandLevel: null,
-        message: prediction.message || 'Insufficient historical data to generate a reliable prediction for this route.',
+        estimate: prediction.estimate ?? {
+          predictedRidership: 1,
+          demandLevel: 'Low',
+          source: resultSource,
+          isModelPrediction: false,
+          message: 'Conservative estimate only.',
+        },
+        message: prediction.message || 'No verified historical pattern for this route yet. Showing a conservative estimate only.',
       });
     }
 
     res.json({
       supported: true,
+      isModelPrediction: true,
       origin,
       destination,
       date: formatDateDMY(normalizedDate),
@@ -1201,7 +1243,7 @@ app.delete('/api/feedback/:id', authenticateToken, blockGuests, async (req: any,
 // ==========================================
 
 // Holidays.date is stored in one of two shapes:
-//   ISO       -> "2026-02-17"  (schema seed + Nager.Date sync)
+//   ISO       -> "2026-02-17"  (Google Calendar holiday sync)
 //   day-first -> "17/02/2026"  (values typed into the admin holiday form)
 // These helpers let every query work with both, and let responses always carry
 // ISO dates so the client can safely do `new Date(holidayDate)`.
@@ -1366,8 +1408,8 @@ app.get('/api/holidays', async (req, res) => {
     const curMonth = now.getMonth();
 
     // Optional state filter: national holidays ('ALL') plus anything recorded
-    // for that state. Nager.Date has no state-level data, so state holidays are
-    // whatever the admin entered manually.
+    // for that state. Google's public calendar supplies national holidays;
+    // state-level rows remain admin-managed.
     const stateFilter = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const stateClause = stateFilter ? "AND (state = 'ALL' OR state = ?)" : '';
     const stateParams = stateFilter ? [stateFilter] : [];
@@ -1480,60 +1522,6 @@ app.get('/api/holidays.ics', async (req, res) => {
   }
 });
 
-// Sync Malaysian public holidays from Nager.Date (free, no API key required).
-// Nager.Date only publishes NATIONAL holidays; state-level holidays stay a
-// manual admin entry (GET /api/holidays?state=Selangor merges both).
-const NAGER_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-const nagerCache = new Map<string, { at: number; holidays: any[] }>();
-
-async function fetchNagerHolidays(year: number): Promise<any[]> {
-  const cached = nagerCache.get(String(year));
-  if (cached && Date.now() - cached.at < NAGER_CACHE_TTL_MS) return cached.holidays;
-
-  const r = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/MY`);
-  if (!r.ok) throw new Error(`Nager.Date responded ${r.status}`);
-  const holidays: any[] = await r.json();
-  nagerCache.set(String(year), { at: Date.now(), holidays });
-  return holidays;
-}
-
-app.post('/api/admin/holidays/sync', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  const year = parseInt(req.body?.year || new Date().getFullYear(), 10);
-  if (isNaN(year)) return res.status(400).json({ error: 'Invalid year.' });
-  try {
-    const holidays = await fetchNagerHolidays(year);
-    const db = await getDB();
-    let inserted = 0;
-    let skipped = 0;
-    for (const h of holidays) {
-      const uid = `nager:${year}:${h.date}:${h.name}`;
-      try {
-        const existing = await db.get('SELECT id FROM Holidays WHERE external_uid = ?', [uid]);
-        if (existing) {
-          // Already synced; leave any admin edits on that row untouched.
-          skipped++;
-          continue;
-        }
-        await db.run(
-          `INSERT INTO Holidays (name, date, country, state, source, external_uid)
-           VALUES (?, ?, 'Malaysia', 'ALL', 'nager', ?)
-           ON CONFLICT (external_uid) DO NOTHING`,
-          [h.localName || h.name, h.date, uid]
-        );
-        inserted++;
-      } catch (e) {
-        // Missing external_uid column (older schema) or duplicate - skip quietly.
-        skipped++;
-      }
-    }
-    res.json({ success: true, year, fetched: holidays.length, inserted, skipped });
-  } catch (error: any) {
-    console.error('Holiday sync error:', error);
-    res.status(500).json({ error: 'Failed to sync holidays. Existing holidays were left unchanged.' });
-  }
-});
-
 app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
   try {
     const db = await getDB();
@@ -1574,11 +1562,13 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
       const holidayIsoDate = toIsoHolidayDate(h.date);
       // Run static prediction on holiday date at standard peak hour e.g. 17:00
       const pred = await predictRidership(origin, destination, holidayIsoDate, '17:00:00');
-      
+      const predLevel = pred.demandLevel ?? pred.estimate?.demandLevel ?? 'Low';
+      const predRidership = pred.predictedRidership ?? pred.estimate?.predictedRidership ?? null;
+
       let recommendationText = '';
       let alternativeDate = '';
 
-      if (pred.demandLevel === 'High' || pred.demandLevel === 'Very High') {
+      if (predLevel === 'High' || predLevel === 'Very High') {
         // Try to find the nearest lower demand date before the holiday
         const holidayDate = new Date(holidayIsoDate);
         
@@ -1589,7 +1579,8 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
           const testDateStr = testDate.toISOString().split('T')[0];
           
           const testPred = await predictRidership(origin, destination, testDateStr, '17:00:00');
-          if (testPred.demandLevel === 'Low' || testPred.demandLevel === 'Medium') {
+          const testLevel = testPred.demandLevel ?? testPred.estimate?.demandLevel ?? 'Low';
+          if (testLevel === 'Low' || testLevel === 'Medium') {
             alternativeDate = testDateStr;
             break;
           }
@@ -1597,7 +1588,9 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
         
         recommendationText = `High demand expected on holiday date (${h.name}). Consider booking earlier â€” recommended booking date: ${alternativeDate || 'a weekday prior'}.`;
       } else {
-        recommendationText = `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`;
+        recommendationText = pred.supported
+          ? `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`
+          : `No historical model data for this route yet. Conservative estimate: ${predRidership} passenger (Low). This is not a trained prediction.`;
       }
 
       recommendations.push({
@@ -1606,8 +1599,10 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
         holidayDate: holidayIsoDate,
         origin,
         destination,
-        predictedRidership: pred.predictedRidership,
-        demandLevel: pred.demandLevel,
+        predictedRidership: predRidership,
+        demandLevel: predLevel,
+        isModelPrediction: pred.supported,
+        predictionSource: pred.supported ? 'model' : (pred.estimate?.source ?? 'fallback'),
         recommendation: recommendationText,
         recommendedDate: alternativeDate || null
       });
@@ -2650,7 +2645,7 @@ app.post('/api/ai/assistant', async (req, res) => {
 // ------------------------------------------
 // AI rows are cached in the existing Destinations table (source = 'ai'), so
 // serverless functions never write to disk and no new table is introduced.
-// Run supabase_migration_attractions.sql once to add the cache columns.
+// Cache columns are part of the single supabase_schema.sql fresh-install file.
 // ==========================================
 const ATTRACTIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
