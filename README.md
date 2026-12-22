@@ -46,8 +46,3 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 - A Supabase project
 
 
-
----
-
-tions need a writable filesystem and are local-only. Use `npm run dev` for them |
-| Prediction shows "No historical model data yet / Low = 1" | The route has no verified historical coverage, or `api/predict.py` / `ml/model_forest.bin.gz` failed. This is a labelled estimate stored in `PredictionResults`, never in `Ridership` or training data |
