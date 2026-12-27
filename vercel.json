@@ -11,7 +11,7 @@
     },
     "api/*.py": {
       "maxDuration": 60,
-      "excludeFiles": "{train/**,historical/**,dist/**,public/**,node_modules/**,ml/model.pkl,ml/model.pkl.gz,ml/model_daily.pkl,ml/model_cols.pkl,ml/model_metadata.json,ml/predictions_by_date.csv,ml/predict.py,ml/train.py,ml/export_forest.py,ml/__pycache__/**}"
+      "excludeFiles": "{train/**,ml/train/**,historical/**,dist/**,public/**,node_modules/**,ml/model.pkl,ml/model.pkl.gz,ml/model_daily.pkl,ml/model_cols.pkl,ml/model_metadata.json,ml/predictions_by_date.csv,ml/predict.py,ml/export_forest.py,ml/__pycache__/**}"
     }
   },
   "rewrites": [

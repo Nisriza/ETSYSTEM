@@ -10,6 +10,7 @@ import {
   User as UserIcon, LogOut, Sparkles, AlertTriangle, CalendarDays, Download
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import TrainTimeSelect, { NoPredictionNotice } from './TrainTimeSelect.tsx';
 
 interface OperatorViewProps {
   user: User;
@@ -34,10 +35,12 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
   const [originId, setOriginId] = useState('');
   const [destId, setDestId] = useState('');
   const [travelDate, setTravelDate] = useState('');
-  const [travelTime, setTravelTime] = useState('08:00');
+  const [travelTime, setTravelTime] = useState('');
   const [predicting, setPredicting] = useState(false);
   const [predictError, setPredictError] = useState<string | null>(null);
   const [predictionResult, setPredictionResult] = useState<{
+    supported?: boolean;
+    reason?: 'no_data' | 'unavailable';
     predictedRidership: number;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
   } | null>(null);
@@ -648,14 +651,16 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">{'Estimated Travel Time'}</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">{'Choose Your Train'}</label>
+                      <TrainTimeSelect
                         id="input-travel-time"
+                        lang="en"
+                        origin={stations.find(s => s.id === parseInt(originId))?.name || ''}
+                        destination={stations.find(s => s.id === parseInt(destId))?.name || ''}
                         disabled={step > 2}
-                        type="time"
                         className="w-full py-2 px-3 border border-slate-250 bg-white rounded-xl text-sm focus:outline-none focus:border-indigo-600"
                         value={travelTime}
-                        onChange={(e) => setTravelTime(e.target.value)}
+                        onChange={setTravelTime}
                       />
                     </div>
                   </div>
@@ -672,7 +677,7 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
                       <button
                         id="btn-run-prediction"
                         onClick={runPrediction}
-                        disabled={predicting || !travelDate}
+                        disabled={predicting || !travelDate || !travelTime}
                         className="bg-indigo-600 text-white rounded-xl px-5 py-2 text-xs font-semibold hover:bg-indigo-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {predicting ? 'Processing model...' : 'Calculate Predicted Demand'}
@@ -698,11 +703,17 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
                     {'Diagnostic Report & Estimations'}
                   </div>
 
+                  {predictionResult.supported === false ? (
+                    <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl">
+                      <NoPredictionNotice reason={predictionResult.reason} lang="en" />
+                    </div>
+                  ) : (
+                  <>
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ridership Forecast'}</p>
                       <h4 className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
-                        {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'passengers/train'}</span>
+                        {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'people on this route'}</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">
                         {stations.find(s => s.id === parseInt(originId))?.name}{' \u2192 '}{stations.find(s => s.id === parseInt(destId))?.name}{' on '}{travelDate}{' ('}{travelTime}{')'}
@@ -744,6 +755,8 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
                       {'Predicted demand level: '}{predictionResult.demandLevel}{' on '}{travelDate}
                     </p>
                   </div>
+                  </>
+                  )}
 
                   <div className="mt-6 flex flex-wrap gap-2" id="predict-actions">
                     <button

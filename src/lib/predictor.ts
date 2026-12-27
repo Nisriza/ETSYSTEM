@@ -1,10 +1,10 @@
 import { getDB } from '../db/sqlite.ts';
 import fs from 'fs';
 import path from 'path';
-import { exec } from 'child_process';
+import { exec, execFile } from 'child_process';
 import util from 'util';
 
-const execAsync = util.promisify(exec);
+const execFileAsync = util.promisify(execFile);
 
 export interface DailyPredictionMetrics {
   dates: number;
@@ -85,7 +85,7 @@ export interface DailyPredictionRow {
 }
 
 /**
- * Reads the per-date prediction CSV written by `ml/train.py`.
+ * Reads the per-date prediction CSV written by `ml/train/train.py`.
  * `limit` returns only the most recent rows (the CSV is chronological).
  */
 export function getDailyPredictions(limit?: number): DailyPredictionRow[] {
@@ -132,13 +132,8 @@ export function resetModel(): ModelMetrics {
  */
 export type DemandLevel = 'Low' | 'Medium' | 'High' | 'Very High';
 
-export interface PredictionEstimate {
-  predictedRidership: number;
-  demandLevel: DemandLevel;
-  source: string;
-  isModelPrediction: false;
-  message: string;
-}
+/** 'no_data': route not in the historical data. 'unavailable': service problem. */
+export type NoPredictionReason = 'no_data' | 'unavailable';
 
 export interface PredictionResult {
   supported: boolean;
@@ -147,30 +142,20 @@ export interface PredictionResult {
   demandLevel: DemandLevel | null;
   std?: number;
   message?: string;
-  estimate?: PredictionEstimate;
+  reason?: NoPredictionReason;
 }
 
-function fallbackPrediction(
-  origin: string,
-  destination: string,
-  dateStr: string,
-  timeStr: string,
-  message: string,
-  source: string
-): PredictionResult {
+/** No number and no level: a made-up estimate would look like an empty train. */
+function noPrediction(reason: NoPredictionReason): PredictionResult {
   return {
     supported: false,
     isModelPrediction: false,
     predictedRidership: null,
     demandLevel: null,
-    message,
-    estimate: {
-      predictedRidership: 1,
-      demandLevel: 'Low',
-      source,
-      isModelPrediction: false,
-      message,
-    },
+    reason,
+    message: reason === 'no_data'
+      ? 'Not enough past data for this route yet.'
+      : 'The prediction service is not available right now.',
   };
 }
 
@@ -189,17 +174,17 @@ export async function predictRidership(
   // 2. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
   //    calls ml/predict.py directly.
-  let prediction = 1; // Only used when the model actually returned a number.
+  let prediction: number;
   let std = 0;
-  let runtimeFallbackMessage: string | null = null;
   try {
     let result: any;
     if (process.env.VERCEL || process.env.VERCEL_ENV) {
-      const host = process.env.VERCEL_URL
-        ? `https://${process.env.VERCEL_URL}`
-        : process.env.VERCEL_PROJECT_PRODUCTION_URL
-          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-          : '';
+      // VERCEL_URL is the per-deployment address, which Vercel can put behind a
+      // login page. In production, call the public address instead.
+      const hostName = process.env.VERCEL_ENV === 'production' && process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+        : process.env.VERCEL_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      const host = hostName ? `https://${hostName}` : '';
       const res = await fetch(`${host}/api/predict`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -215,40 +200,21 @@ export async function predictRidership(
       result = await res.json();
     } else {
       const scriptPath = path.resolve(process.cwd(), 'ml', 'predict.py');
-      const command = `python "${scriptPath}" "${origin}" "${destination}" "${dateStr}" "${timeStr}" ${isHolidayFlag}`;
-      const { stdout } = await execAsync(command);
+      const { stdout } = await execFileAsync('python', [scriptPath, origin, destination, dateStr, timeStr, String(isHolidayFlag)]);
       result = JSON.parse(stdout.trim());
     }
 
-    // Unsupported route: keep the model result empty and expose a labelled estimate.
-    if (result && result.supported === false) {
-      const message = result.message || 'No verified historical pattern for this route yet. Showing a conservative estimate only.';
-      const fallback = fallbackPrediction(origin, destination, dateStr, timeStr, message, 'no_history_fallback');
-      if (result.estimate && typeof result.estimate.predictedRidership === 'number') {
-        fallback.estimate = {
-          predictedRidership: Math.max(1, Math.round(result.estimate.predictedRidership)),
-          demandLevel: result.estimate.demandLevel || 'Low',
-          source: result.estimate.source || 'no_history_fallback',
-          isModelPrediction: false,
-          message: result.estimate.message || message,
-        };
-      }
-      return fallback;
+    if (result?.supported === false) {
+      if (result.error) console.warn('Prediction service error:', result.error);
+      return noPrediction(result.reason === 'no_data' ? 'no_data' : 'unavailable');
     }
+    if (typeof result?.predictedRidership !== 'number') throw new Error('Predictor returned no number');
 
-    if (result && typeof result.predictedRidership === 'number') {
-      prediction = result.predictedRidership;
-    }
-    if (result && typeof result.std === 'number') {
-      std = result.std;
-    }
+    prediction = result.predictedRidership;
+    if (typeof result.std === 'number') std = result.std;
   } catch (error) {
-    runtimeFallbackMessage = 'Prediction service is unavailable. Showing a conservative estimate only.';
-    console.warn('Prediction fallback triggered (model/Python unavailable):', error);
-  }
-
-  if (runtimeFallbackMessage) {
-    return fallbackPrediction(origin, destination, dateStr, timeStr, runtimeFallbackMessage, 'error_fallback');
+    console.warn('Prediction failed (model/Python unavailable):', error);
+    return noPrediction('unavailable');
   }
 
   prediction = Math.max(1, Math.min(Math.round(prediction), 650));
@@ -269,26 +235,43 @@ export async function predictRidership(
   };
 }
 
+export const TRAIN_DIR = path.resolve(process.cwd(), 'ml', 'train');
+
+/** Files added from the admin page. The original yearly files never match this. */
+export function listUploadedDatasets(): string[] {
+  if (!fs.existsSync(TRAIN_DIR)) return [];
+  return fs.readdirSync(TRAIN_DIR).filter(f => /^ets_historical_.+\.csv$/i.test(f)).sort();
+}
+
+/**
+ * Everything the model learns from: the yearly files (ets_YYYY.csv) first, then
+ * admin uploads. Order matters: train.py keeps the last copy of a repeated row,
+ * so an upload replaces older data for the same date, hour and route.
+ */
+export function listTrainingDatasets(): string[] {
+  if (!fs.existsSync(TRAIN_DIR)) return [];
+  const yearly = fs.readdirSync(TRAIN_DIR).filter(f => /^ets_\d{4}\.csv$/i.test(f)).sort();
+  return [...yearly, ...listUploadedDatasets()];
+}
+
 export function startTraining(): void {
   if (trainingState.isTraining) return;
 
-  const trainDir = path.resolve(process.cwd(), 'train');
+  const trainDir = TRAIN_DIR;
   if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
 
   trainingState.isTraining = true;
   trainingState.error = null;
   trainingState.algorithm = 'rf';
   trainingState.progress = 0;
-  trainingState.logs = ['Scanning train/ folder for datasets...'];
+  trainingState.logs = ['Scanning ml/train/ folder for datasets...'];
 
-  // Collect all multi-year datasets: train/ets_YYYY.csv (2020-2026)
+  // Old and new data are always trained together, from scratch.
   try {
-    const csvFiles = fs.readdirSync(trainDir)
-      .filter(f => /^ets_\d{4}\.csv$/i.test(f))
-      .sort();
+    const csvFiles = listTrainingDatasets();
 
     if (csvFiles.length === 0) {
-      trainingState.error = 'No dataset files (ets_YYYY.csv) found in train/ folder.';
+      trainingState.error = 'No dataset files found in ml/train/ folder.';
       trainingState.isTraining = false;
       return;
     }
@@ -306,10 +289,10 @@ export function startTraining(): void {
       `Total ${rowCount} records. Starting training...`
     ];
 
-    const scriptPath = path.resolve(process.cwd(), 'ml', 'train.py');
+    const scriptPath = path.resolve(process.cwd(), 'ml', 'train', 'train.py');
     const args = csvPaths.map(p => `"${p}"`).join(' ');
     const command = `python "${scriptPath}" ${args}`;
-    const progressPath = path.resolve(process.cwd(), 'ml', 'train_progress.json');
+    const progressPath = path.resolve(process.cwd(), 'ml', 'train', 'train_progress.json');
 
     // Write initial progress
     fs.writeFileSync(progressPath, JSON.stringify({ progress: 0, log: 'Training started...' }));

@@ -6,6 +6,8 @@ import {
   ArrowRight, User as UserIcon, LogOut, ChevronRight, BookmarkPlus, HelpCircle
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import TrainTimeSelect, { NoPredictionNotice } from './TrainTimeSelect.tsx';
+import PopularRoutes from './PopularRoutes.tsx';
 import DemandInsight from './DemandInsight.tsx';
 import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
@@ -32,20 +34,14 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
   const [step, setStep] = useState(1); // 1 = select stations, 2 = select date/time, 3 = show prediction
   
   const [travelDate, setTravelDate] = useState('');
-  const [travelTime, setTravelTime] = useState('08:00');
+  const [travelTime, setTravelTime] = useState('');
   const [predicting, setPredicting] = useState(false);
   const [predictionResult, setPredictionResult] = useState<{
     supported?: boolean;
     isModelPrediction?: boolean;
     predictedRidership: number | null;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
-    estimate?: {
-      predictedRidership: number;
-      demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
-      source: string;
-      isModelPrediction: boolean;
-      message: string;
-    };
+    reason?: 'no_data' | 'unavailable';
     message?: string;
     origin?: string;
     destination?: string;
@@ -93,22 +89,12 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
   const [suggestions, setSuggestions] = useState<Station[]>([]);
-  const [popularRoutes, setPopularRoutes] = useState<{ origin: string; destination: string; ridership: number; trips: number; level: string }[]>([]);
-
-  const fetchPopularRoutes = async () => {
-    try {
-      const res = await apiFetch('/api/routes/popular');
-      if (res.ok) setPopularRoutes(await res.json());
-    } catch (e) { console.error(e); }
-  };
-
   useEffect(() => {
     fetchStations();
     fetchSavedTrips();
     fetchFeedbackHistory();
     fetchHolidaysAndRecs();
     fetchUpcomingHolidays();
-    fetchPopularRoutes();
   }, []);
 
   // Tutorial kali pertama: auto-papar sekali untuk penumpang; tetamu pilih melalui gesaan log masuk
@@ -306,14 +292,8 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
 
       const data = await res.json();
       if (res.ok) {
-        if (data.supported === false) {
-          setPredictionResult(data);
-          setStep(3);
-          showToast(`Tiada data model sejarah lagi. Anggaran konservatif: ${data.estimate?.predictedRidership ?? 1} penumpang (Low).`);
-        } else {
-          setPredictionResult(data);
-          setStep(3);
-        }
+        setPredictionResult(data);
+        setStep(3);
       }
     } catch (e) {
       console.error(e);
@@ -713,14 +693,16 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">{'Anggaran Masa Perjalanan'}</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">{'Pilih Tren Anda'}</label>
+                      <TrainTimeSelect
                         id="input-travel-time"
+                        lang="bm"
+                        origin={stations.find(s => s.id === parseInt(originId))?.name || ''}
+                        destination={stations.find(s => s.id === parseInt(destId))?.name || ''}
                         disabled={step > 2}
-                        type="time"
                         className="w-full py-2 px-3 border border-slate-250 bg-white rounded-xl text-sm focus:outline-none focus:border-indigo-600"
                         value={travelTime}
-                        onChange={(e) => setTravelTime(e.target.value)}
+                        onChange={setTravelTime}
                       />
                     </div>
                   </div>
@@ -730,7 +712,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                       <button
                         id="btn-run-prediction"
                         onClick={runPrediction}
-                        disabled={predicting || !travelDate}
+                        disabled={predicting || !travelDate || !travelTime}
                         className="bg-indigo-600 text-white rounded-xl px-5 py-2 text-xs font-semibold hover:bg-indigo-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {predicting ? 'Memproses model Random Forest...' : 'Kira Ramalan Permintaan'}
@@ -758,27 +740,16 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
 
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     {predictionResult.supported === false ? (
-                      <div className="w-full">
-                        <p className="text-[10px] font-extrabold text-amber-600 uppercase tracking-widest leading-none">Tiada data model sejarah lagi</p>
-                        <h4 className="text-2xl font-extrabold text-slate-900 mt-2 font-mono">
-                          {predictionResult.estimate?.predictedRidership ?? 1}
-                          <span className="text-sm font-sans font-medium text-slate-500"> {'penumpang/kereta api (anggaran)'}</span>
-                        </h4>
-                        <p className="text-xs text-slate-600 mt-1">
-                          Tahap konservatif: <span className="font-bold">{predictionResult.estimate?.demandLevel ?? 'Low'}</span>
-                        </p>
-                        <p className="text-xs text-slate-600 mt-1">{predictionResult.estimate?.message || predictionResult.message || 'Tiada corak sejarah yang disahkan lagi untuk laluan ini. Anggaran konservatif dipaparkan.'}</p>
-                        <p className="text-[11px] text-slate-500 mt-2">Ini adalah anggaran, bukan ramalan terlatih. Ia disimpan berasingan daripada data penumpang sejarah dan tidak digunakan sebagai data latihan.</p>
-                      </div>
+                      <NoPredictionNotice reason={predictionResult.reason} lang="bm" />
                     ) : (
                       <>
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ramalan Penumpang'}</p>
                       <h4 className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
-                        {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'penumpang/kereta api'}</span>
+                        {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'orang di laluan ini'}</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">
-                        {'Anggaran untuk '}{predictionResult.origin}{' \u2192 '}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time}{')'}
+                        {'Anggaran untuk '}{predictionResult.origin}{' \u2192 '}{predictionResult.destination}{' pada '}{predictionResult.date}{' ('}{predictionResult.time?.slice(0, 5)}{')'}
                       </p>
                     </div>
 
@@ -868,33 +839,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                 </div>
               </div>
 
-              {/* Popular routes from Ridership dataset */}
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="popular-routes-card">
-                <h4 className="font-display font-semibold text-slate-800 text-xs uppercase tracking-wider mb-3">{'Titik Transit Popular'}</h4>
-                <div className="space-y-2 text-xs text-slate-600">
-                  {popularRoutes.length === 0 ? (
-                    <p className="text-slate-400 italic p-2">{'Tiada data laluan dalam set data Ridership lagi.'}</p>
-                  ) : (
-                    popularRoutes.map((r, i) => {
-                      const levelColors: Record<string, string> = {
-                        Low: 'bg-emerald-50 text-emerald-700',
-                        Medium: 'bg-amber-50 text-amber-700',
-                        High: 'bg-orange-50 text-orange-700',
-                        'Very High': 'bg-red-50 text-red-700',
-                      };
-                      const colorClass = levelColors[r.level] || 'bg-slate-50 text-slate-700';
-                      return (
-                        <div key={i} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded-lg transition">
-                          <span>{r.origin} ↔ {r.destination}</span>
-                          <span className={`${colorClass} px-2 py-0.5 rounded text-[10px] font-bold`}>
-                            {r.level} Beban ({r.ridership})
-                          </span>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
+              <PopularRoutes lang="bm" />
             </div>
           </div>
 
@@ -1374,7 +1319,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                     rec.demandLevel === 'Low' ? 'w-1/4 bg-emerald-400' :
                     rec.demandLevel === 'Medium' ? 'w-2/4 bg-amber-400' :
                     rec.demandLevel === 'High' ? 'w-3/4 bg-orange-400' :
-                    'w-full bg-red-400';
+                    rec.demandLevel === 'Very High' ? 'w-full bg-red-400' : 'w-0';
                   return (
                     <div
                       key={rec.holidayId}
@@ -1408,7 +1353,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
                           <span>{'Ramalan Permintaan'}</span>
-                           <span className={`font-bold ${isHigh ? 'text-orange-600' : 'text-emerald-600'}`}>{({ Low: 'Rendah', Medium: 'Sederhana', High: 'Tinggi', 'Very High': 'Sangat Tinggi' } as Record<string, string>)[rec.demandLevel] || rec.demandLevel}</span>
+                           <span className={`font-bold ${isHigh ? 'text-orange-600' : 'text-emerald-600'}`}>{({ Low: 'Rendah', Medium: 'Sederhana', High: 'Tinggi', 'Very High': 'Sangat Tinggi' } as Record<string, string>)[rec.demandLevel ?? ''] || 'Data tidak mencukupi'}</span>
                         </div>
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full transition-all ${levelBar}`} />

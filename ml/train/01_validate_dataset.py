@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 
+TRAIN_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = TRAIN_DIR / "reports"
+
 REQUIRED_COLS = ["date", "time", "origin", "destination", "ridership_count"]
 ALIASES = {
     "ridership": "ridership_count",
@@ -100,9 +103,11 @@ def validate(paths: list[Path]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validate ETS historical ridership CSV dataset(s).")
-    parser.add_argument("inputs", nargs="+", help="CSV files or directories containing ets_YYYY.csv")
-    parser.add_argument("--out", default="ml/results/evaluation/validation_report.json", help="Where to write the JSON report")
+    parser.add_argument("inputs", nargs="*", help="CSV files or directories containing ets_YYYY.csv (default: this folder)")
+    parser.add_argument("--out", default=str(REPORTS_DIR / "validation_report.json"), help="Where to write the JSON report")
     args = parser.parse_args()
+    if not args.inputs:
+        args.inputs = [str(TRAIN_DIR)]
 
     paths: list[Path] = []
     for raw in args.inputs:

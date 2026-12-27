@@ -9,11 +9,13 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
-import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
+import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
+import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
+import { toDatasetStation } from './src/lib/stationNames.ts';
 
 function normalizeDate(dateStr: string): string {
   const s = dateStr.trim().replace(/^"|"$/g, '');
@@ -54,19 +56,6 @@ function formatDateDMY(dateStr: string): string {
     return `${d}/${m}/${y}`;
   }
   return dateStr;
-}
-
-function normalizeCsvDates(content: string): string {
-  const lines = content.trim().split('\n');
-  if (lines.length < 2) return content;
-  const header = lines[0];
-  const dataLines = lines.slice(1);
-  const normalized = dataLines.map(line => {
-    const parts = line.split(',');
-    if (parts.length > 0) parts[0] = normalizeDate(parts[0]);
-    return parts.join(',');
-  });
-  return [header, ...normalized].join('\n');
 }
 
 const app = express();
@@ -847,26 +836,19 @@ app.get('/api/stations', async (req, res) => {
   }
 });
 
-app.get('/api/routes/popular', async (req, res) => {
-  try {
-    const db = await getDB();
-    const rows = await db.all(
-      `SELECT origin, destination, AVG(ridership_count) as avg_ridership, COUNT(*) as trip_count
-       FROM Ridership GROUP BY origin, destination ORDER BY trip_count DESC LIMIT 5`
-    );
-    const routes = rows.map((r: any) => {
-      let level: string;
-      const avg = Math.round(r.avg_ridership);
-      if (avg <= 50) level = 'Low';
-      else if (avg <= 100) level = 'Medium';
-      else if (avg <= 250) level = 'High';
-      else level = 'Very High';
-      return { origin: r.origin, destination: r.destination, ridership: avg, trips: r.trip_count, level };
-    });
-    res.json(routes);
-  } catch (error) {
-    res.json([]);
+// Most travelled routes, in plain facts (people per day, busiest hour and day).
+app.get('/api/routes/popular', (_req, res) => {
+  res.json(getPopularRoutes(3));
+});
+
+// Trains a passenger can pick on a route, instead of typing any time.
+app.get('/api/routes/times', (req, res) => {
+  const origin = String(req.query.origin || '').trim();
+  const destination = String(req.query.destination || '').trim();
+  if (!origin || !destination) {
+    return res.status(400).json({ error: 'Origin and destination are required.' });
   }
+  res.json(getRouteTimes(origin, destination));
 });
 
 app.get('/api/routes/check', async (req, res) => {
@@ -935,15 +917,7 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
 
     const db = await getDB();
     const userId = req.user.role === 'guest' ? null : req.user.id;
-    const resultRidership = prediction.supported
-      ? prediction.predictedRidership
-      : (prediction.estimate?.predictedRidership ?? 1);
-    const resultLevel = prediction.supported
-      ? prediction.demandLevel
-      : (prediction.estimate?.demandLevel ?? 'Low');
-    const resultSource = prediction.supported
-      ? 'model'
-      : (prediction.estimate?.source ?? 'fallback');
+    const resultSource = prediction.supported ? 'model' : (prediction.reason ?? 'unavailable');
 
     // Log the search (not verified training data) for analytics and future evaluation.
     // Anonymous/guest searches are allowed (user_id nullable).
@@ -958,7 +932,7 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
     }
 
     // Every displayed result lives here, separate from historical Ridership.
-    // Fallback estimates are explicitly marked as NOT model predictions.
+    // Searches without a prediction are stored with an empty number and level.
     try {
       await db.run(
         `INSERT INTO PredictionResults (user_id, origin, destination, travel_date, travel_time, predicted_ridership, demand_level, source, is_model_prediction, note)
@@ -969,8 +943,8 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
           destination,
           normalizedDate,
           time,
-          resultRidership,
-          resultLevel,
+          prediction.predictedRidership,
+          prediction.demandLevel,
           resultSource,
           prediction.supported,
           prediction.message ?? null,
@@ -990,14 +964,8 @@ app.post('/api/predict', authenticateToken, async (req: any, res) => {
         time,
         predictedRidership: null,
         demandLevel: null,
-        estimate: prediction.estimate ?? {
-          predictedRidership: 1,
-          demandLevel: 'Low',
-          source: resultSource,
-          isModelPrediction: false,
-          message: 'Conservative estimate only.',
-        },
-        message: prediction.message || 'No verified historical pattern for this route yet. Showing a conservative estimate only.',
+        reason: prediction.reason,
+        message: prediction.message,
       });
     }
 
@@ -1557,13 +1525,15 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     }
 
     const recommendations = [];
+    // Use the route's busiest real train hour; the old fixed 17:00 had no train
+    // on some routes.
+    const adviceTime = `${getBusiestTime(origin, destination) ?? '17:00'}:00`;
 
     for (const h of holidays) {
       const holidayIsoDate = toIsoHolidayDate(h.date);
-      // Run static prediction on holiday date at standard peak hour e.g. 17:00
-      const pred = await predictRidership(origin, destination, holidayIsoDate, '17:00:00');
-      const predLevel = pred.demandLevel ?? pred.estimate?.demandLevel ?? 'Low';
-      const predRidership = pred.predictedRidership ?? pred.estimate?.predictedRidership ?? null;
+      const pred = await predictRidership(origin, destination, holidayIsoDate, adviceTime);
+      const predLevel = pred.demandLevel;
+      const predRidership = pred.predictedRidership;
 
       let recommendationText = '';
       let alternativeDate = '';
@@ -1578,8 +1548,8 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
           testDate.setDate(holidayDate.getDate() - i);
           const testDateStr = testDate.toISOString().split('T')[0];
           
-          const testPred = await predictRidership(origin, destination, testDateStr, '17:00:00');
-          const testLevel = testPred.demandLevel ?? testPred.estimate?.demandLevel ?? 'Low';
+          const testPred = await predictRidership(origin, destination, testDateStr, adviceTime);
+          const testLevel = testPred.demandLevel;
           if (testLevel === 'Low' || testLevel === 'Medium') {
             alternativeDate = testDateStr;
             break;
@@ -1590,7 +1560,9 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
       } else {
         recommendationText = pred.supported
           ? `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`
-          : `No historical model data for this route yet. Conservative estimate: ${predRidership} passenger (Low). This is not a trained prediction.`;
+          : pred.reason === 'no_data'
+            ? "We don't have enough past data for this route yet, so we can't estimate the crowd. Please check the KTMB timetable."
+            : 'The prediction service is not available right now. Please try again later.';
       }
 
       recommendations.push({
@@ -1602,7 +1574,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
         predictedRidership: predRidership,
         demandLevel: predLevel,
         isModelPrediction: pred.supported,
-        predictionSource: pred.supported ? 'model' : (pred.estimate?.source ?? 'fallback'),
+        predictionSource: pred.supported ? 'model' : pred.reason,
         recommendation: recommendationText,
         recommendedDate: alternativeDate || null
       });
@@ -2242,14 +2214,13 @@ function hostedMlDisabled(res: any): boolean {
 
 const upload = process.env.VERCEL || process.env.VERCEL_ENV
   ? multer({ storage: multer.memoryStorage() })
-  : multer({ dest: path.resolve(process.cwd(), 'train') });
+  : multer({ dest: path.resolve(process.cwd(), 'ml', 'train') });
 const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
 
-// Multi-year training datasets: train/ets_YYYY.csv (2020-2026)
+// Everything the model trains on: yearly files plus admin uploads.
 function getTrainingDatasets(): { files: string[]; totalRows: number } {
-  const trainDir = path.resolve(process.cwd(), 'train');
-  if (!fs.existsSync(trainDir)) return { files: [], totalRows: 0 };
-  const files = fs.readdirSync(trainDir).filter(f => /^ets_\d{4}\.csv$/i.test(f)).sort();
+  const trainDir = path.resolve(process.cwd(), 'ml', 'train');
+  const files = listTrainingDatasets();
   let totalRows = 0;
   for (const f of files) {
     try {
@@ -2265,14 +2236,25 @@ app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
   try {
     const { files, totalRows } = getTrainingDatasets();
     if (files.length === 0) {
-      return res.json({ exists: false, fileName: null, totalRows: 0 });
+      return res.json({ exists: false, fileName: null, totalRows: 0, uploadedFiles: 0 });
     }
     const fileName = files.length === 1
       ? files[0]
-      : `${files.length} files (${files[0]} â€¦ ${files[files.length - 1]})`;
-    res.json({ exists: true, fileName, totalRows });
+      : `${files.length} files (${files[0]} to ${files[files.length - 1]})`;
+    res.json({ exists: true, fileName, totalRows, uploadedFiles: listUploadedDatasets().length });
   } catch { res.status(500).json({ error: 'Failed to read dataset metadata.' }); }
 });
+
+/** YYYY-MM-DD, or day-first D/M/YYYY and D-M-YYYY, to YYYY-MM-DD. */
+function uploadDateToIso(text: string): string | null {
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dayFirst = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const parts = iso ? [iso[1], iso[2], iso[3]] : dayFirst ? [dayFirst[3], dayFirst[2], dayFirst[1]] : null;
+  if (!parts) return null;
+  const result = `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+  const parsed = new Date(`${result}T00:00:00Z`);
+  return !isNaN(parsed.getTime()) && parsed.toISOString().startsWith(result) ? result : null;
+}
 
 app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
@@ -2280,9 +2262,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
   try {
     if (!req.file) return res.status(400).json({ error: 'No CSV file uploaded.' });
     const tempPath = req.file.path;
-    let content = fs.readFileSync(tempPath, 'utf8');
-    content = normalizeCsvDates(content);
-    const lines = content.trim().split('\n');
+    const lines = fs.readFileSync(tempPath, 'utf8').trim().split('\n');
     if (lines.length < 2) { fs.unlinkSync(tempPath); return res.status(400).json({ error: 'CSV must have a header row and at least one data row.' }); }
 
     const header = lines[0].split(',').map((h: string) => h.trim().replace(/^"|"$/g, '').toLowerCase());
@@ -2301,30 +2281,35 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     const validRowsArr: string[] = [];
     for (const line of dataLines) {
       if (!line.trim()) continue;
-      const parts = line.split(',');
+      const parts = line.split(',').map((p) => p.trim().replace(/^"|"$/g, ''));
       if (parts.length < 5) { rejectedRows++; continue; }
-      const date = parts[0].trim();
-      const time = parts[1].trim();
-      const origin = parts[2].trim();
-      const destination = parts[3].trim();
-      const countStr = parts[4].trim();
-      if (!date || !time || !origin || !destination) { rejectedRows++; continue; }
-      const dt = new Date(date.split('/').reverse().join('-'));
-      if (isNaN(dt.getTime())) { rejectedRows++; continue; }
-      const count = parseInt(countStr, 10);
-      if (isNaN(count) || count < 0) { rejectedRows++; continue; }
-      const key = date + '|' + time + '|' + origin + '|' + destination + '|' + count;
+      const date = uploadDateToIso(parts[0]);
+      const time = parts[1].match(/^(\d{1,2}):\d{2}/);
+      const origin = toDatasetStation(parts[2]);
+      const destination = toDatasetStation(parts[3]);
+      const count = Number(parts[4]);
+      if (!date || !time || Number(time[1]) > 23 || !origin || !destination) { rejectedRows++; continue; }
+      if (parts[4] === '' || !Number.isInteger(count) || count < 0) { rejectedRows++; continue; }
+      const hour = `${time[1].padStart(2, '0')}:00`;
+      const key = `${date}|${hour}|${origin}|${destination}`;
       if (seen.has(key)) { rejectedRows++; continue; }
       seen.add(key);
-      validRowsArr.push(line);
+      validRowsArr.push(`${date},${hour},${origin},${destination},${count}`);
       validRows++;
     }
+
+    if (validRows === 0) {
+      fs.unlinkSync(tempPath);
+      return res.status(400).json({ error: 'No usable rows found. Dates must look like 2026-10-01 or 1/10/2026, and times like 08:00.' });
+    }
+    // Only checked rows are saved, so a bad row can never reach the model.
+    const content = ['date,time,origin,destination,ridership_count', ...validRowsArr].join('\n') + '\n';
 
     const totalRows = dataLines.filter((l: string) => l.trim()).length;
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const fileName = `ets_historical_${timestamp}.csv`;
 
-    const trainDir = path.resolve(process.cwd(), 'train');
+    const trainDir = path.resolve(process.cwd(), 'ml', 'train');
     const historicalDir = path.resolve(process.cwd(), 'historical');
     if (!fs.existsSync(historicalDir)) fs.mkdirSync(historicalDir, { recursive: true });
     if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
@@ -2333,8 +2318,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     fs.writeFileSync(path.resolve(historicalDir, fileName), content, 'utf8');
     fs.unlinkSync(tempPath);
 
-    const crypto = require('crypto');
-    const checksum = crypto.createHash('sha256').update(content).digest('hex');
+    const checksum = createHash('sha256').update(content).digest('hex');
 
     const db = await getDB();
     const dateVals = validRowsArr.map((l: string) => l.split(',')[0].trim());
@@ -2364,17 +2348,13 @@ app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) =>
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;
   try {
-    const trainDir = path.resolve(process.cwd(), 'train');
-    const historicalDir = path.resolve(process.cwd(), 'historical');
-    [trainDir, historicalDir].forEach(dir => {
-      if (fs.existsSync(dir)) {
-        fs.readdirSync(dir).forEach(f => {
-          if (f.endsWith('.csv')) fs.unlinkSync(path.resolve(dir, f));
-        });
-      }
-    });
+    // Only admin uploads are removed. The original yearly files (ets_YYYY.csv)
+    // stay, and historical/ keeps a backup copy of every upload.
+    const trainDir = path.resolve(process.cwd(), 'ml', 'train');
+    const uploads = listUploadedDatasets();
+    uploads.forEach(f => fs.unlinkSync(path.resolve(trainDir, f)));
     if (fs.existsSync(DATASET_META_PATH)) fs.unlinkSync(DATASET_META_PATH);
-    res.json({ success: true, message: 'Dataset cleared.' });
+    res.json({ success: true, removed: uploads.length, message: 'Uploaded files removed.' });
   } catch { res.status(500).json({ error: 'Failed to clear dataset.' }); }
 });
 
@@ -2383,7 +2363,7 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
   try {
     const { files, totalRows } = getTrainingDatasets();
     if (files.length === 0) return res.json({ exists: false, rows: [], headers: [] });
-    const csvPath = path.resolve(process.cwd(), 'train', files[0]);
+    const csvPath = path.resolve(process.cwd(), 'ml', 'train', files[0]);
     if (!fs.existsSync(csvPath)) return res.json({ exists: false, rows: [], headers: [] });
     const content = fs.readFileSync(csvPath, 'utf8');
     const lines = content.trim().split('\n');
@@ -2416,7 +2396,7 @@ app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) =>
   if (hostedMlDisabled(res)) return;
   if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
   const { files } = getTrainingDatasets();
-  if (files.length === 0) return res.status(400).json({ error: 'No training dataset found. Add ets_YYYY.csv files to the train/ folder.' });
+  if (files.length === 0) return res.status(400).json({ error: 'No training dataset found. Upload a CSV file first.' });
   try {
     startTraining();
     res.json({ success: true, message: 'Training started in background.' });
@@ -2495,7 +2475,7 @@ app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res
   }
 });
 
-// PER-DATE DEMAND FORECAST â€” rewritten on every training run by ml/train.py
+// PER-DATE DEMAND FORECAST — rewritten on every training run by ml/train/train.py
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;

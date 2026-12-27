@@ -20,6 +20,7 @@ import AuthHoverCard from './AuthHoverCard.tsx';
 import type { AuthMode } from './AuthHoverCard.tsx';
 import EtsNetworkMap from './EtsNetworkMap.tsx';
 import EtsTimetable from './EtsTimetable.tsx';
+import TrainTimeSelect from './TrainTimeSelect.tsx';
 import { ETS_STATIONS } from '../lib/etsNetwork.ts';
 import { apiFetch } from '../lib/api.ts';
 
@@ -504,7 +505,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
   const [origin, setOrigin] = useState('KL Sentral');
   const [destination, setDestination] = useState('Ipoh');
   const [travelDate, setTravelDate] = useState(todayIso);
-  const [travelTime, setTravelTime] = useState('08:00');
+  const [travelTime, setTravelTime] = useState('');
   const [journeyError, setJourneyError] = useState<string | null>(null);
   const [guestBusy, setGuestBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
@@ -822,10 +823,13 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
                   <Clock className="h-3 w-3" aria-hidden="true" />
                   {c.planner.time}
                 </span>
-                <input
-                  type="time"
+                <TrainTimeSelect
+                  lang={lang}
+                  compact
+                  origin={origin}
+                  destination={destination}
                   value={travelTime}
-                  onChange={(event) => setTravelTime(event.target.value)}
+                  onChange={setTravelTime}
                   className="h-10 w-full rounded-sm border border-[#dbe4ee] bg-white px-2.5 text-[12.5px] font-semibold text-[#1e293b] outline-none transition focus:border-brand-500"
                 />
               </label>

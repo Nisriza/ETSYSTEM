@@ -104,7 +104,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Dataset Upload state
-  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number } | null>(null);
+  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number; uploadedFiles?: number } | null>(null);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[]; totalRows: number } | null>(null);
@@ -824,7 +824,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
         body: formData
       });
       if (res.ok) {
-        showToast('Dataset uploaded successfully.');
+        const saved = await res.json();
+        showToast(`Added ${saved.validRows.toLocaleString()} rows${saved.rejectedRows ? `, skipped ${saved.rejectedRows.toLocaleString()} bad or repeated rows` : ''}. Now retrain the model.`);
         setCsvFile(null);
         fetchDatasetOverview();
       } else {
@@ -843,7 +844,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
   };
 
   const handleClearDataset = async () => {
-    if (!confirm('Are you sure you want to delete this dataset? This cannot be undone.')) return;
+    if (!confirm('Remove the files you uploaded from training? The original 2020-2026 data will stay.')) return;
     setClearingDataset(true);
     try {
       const res = await apiFetch('/api/admin/dataset/clear', {
@@ -851,9 +852,9 @@ export default function AdminView({ user, token }: AdminViewProps) {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        showToast('Dataset cleared.');
-        setDatasetOverview({ exists: false, fileName: null, totalRows: 0 });
-        setDatasetPreview(null);
+        showToast('Uploaded files removed. Retrain to update the model.');
+        fetchDatasetOverview();
+        fetchDatasetPreview();
       } else {
         const data = await res.json();
         alert(data.error || 'Failed to clear dataset.');
@@ -1871,7 +1872,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Random Forest Trainer'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Exports Ridership data from the database, trains a Random Forest model on an 80:20 split, and saves the model as a Pickle (.pkl) file.'}
+                {'Trains the model again on all data together, old and newly uploaded. This also updates train times and popular routes on this computer. To update the live website, commit and push the new files.'}
               </p>
 
               {!datasetExists && !trainingModel && (
@@ -2045,7 +2046,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
                 <UploadCloud className="w-5 h-5 text-indigo-500" />
                 <h3 className="font-display text-lg font-bold text-slate-800">{'Upload Dataset CSV'}</h3>
               </div>
-              <p className="text-xs text-slate-500 mb-4">{'Upload a CSV file with historical ridership data. The file will be saved to the server for training. No database changes are made.'}</p>
+              <p className="text-xs text-slate-500 mb-4">{'Add a CSV file with new ridership data. It is added to the old data, not replacing it. If a row repeats an old date, hour and route, the new number is used. After uploading, go to the ML Model tab and click Retrain Model.'}</p>
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <input type="file" accept=".csv" onChange={handleFileChange} className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
@@ -2067,8 +2068,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
                     <FileSpreadsheet className="w-5 h-5 text-indigo-500" />
                     <h3 className="font-display text-lg font-bold text-slate-800">{'Current Dataset'}</h3>
                   </div>
-                  <button onClick={handleClearDataset} disabled={clearingDataset} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {clearingDataset ? 'Clearing...' : 'Empty Dataset'}
+                  <button onClick={handleClearDataset} disabled={clearingDataset || !datasetOverview.uploadedFiles} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
+                    {clearingDataset ? 'Clearing...' : 'Remove Uploaded Files'}
                   </button>
                 </div>
                 <div className="space-y-1 text-sm mb-4">

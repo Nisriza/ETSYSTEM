@@ -5,4 +5,4 @@
 # Do not add numpy, pandas, scikit-learn, SciPy or joblib here: SciPy alone is
 # ~200 MB on Linux and Vercel caps a Python function bundle at 225 MB, which
 # caused the deployment to fail. Retraining/exporting happens locally via
-# ml/train.py and ml/export_forest.py, where the full ML stack is available.
+# ml/train/train.py and ml/export_forest.py, where the full ML stack is available.

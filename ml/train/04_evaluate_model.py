@@ -6,12 +6,15 @@ from pathlib import Path
 
 import pandas as pd
 
+TRAIN_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = TRAIN_DIR / "reports"
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate trained ETS model metrics and optionally plot charts.")
-    parser.add_argument("--metrics", default="ml/results/evaluation/metrics.json")
-    parser.add_argument("--out", default="ml/results/evaluation/evaluation_report.json")
-    parser.add_argument("--charts-dir", default="ml/results/charts")
+    parser.add_argument("--metrics", default=str(REPORTS_DIR / "metrics.json"))
+    parser.add_argument("--out", default=str(REPORTS_DIR / "evaluation_report.json"))
+    parser.add_argument("--charts-dir", default=str(TRAIN_DIR / "charts"))
     args = parser.parse_args()
 
     metrics_path = Path(args.metrics)

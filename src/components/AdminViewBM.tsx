@@ -104,7 +104,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Dataset Upload state
-  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number } | null>(null);
+  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number; uploadedFiles?: number } | null>(null);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[]; totalRows: number } | null>(null);
@@ -823,7 +823,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         body: formData
       });
       if (res.ok) {
-        showToast('Set data berjaya dimuat naik.');
+        const saved = await res.json();
+        showToast(`${saved.validRows.toLocaleString()} baris ditambah${saved.rejectedRows ? `, ${saved.rejectedRows.toLocaleString()} baris rosak atau berulang dilangkau` : ''}. Sila latih semula model.`);
         setCsvFile(null);
         fetchDatasetOverview();
       } else {
@@ -842,7 +843,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   };
 
   const handleClearDataset = async () => {
-    if (!confirm('Anda pasti mahu memadamkan set data ini? Tindakan ini tidak boleh dibatalkan.')) return;
+    if (!confirm('Buang fail yang anda muat naik daripada latihan? Data asal 2020-2026 akan dikekalkan.')) return;
     setClearingDataset(true);
     try {
       const res = await apiFetch('/api/admin/dataset/clear', {
@@ -850,9 +851,9 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        showToast('Set data dipadamkan.');
-        setDatasetOverview({ exists: false, fileName: null, totalRows: 0 });
-        setDatasetPreview(null);
+        showToast('Fail yang dimuat naik telah dibuang. Latih semula untuk mengemas kini model.');
+        fetchDatasetOverview();
+        fetchDatasetPreview();
       } else {
         const data = await res.json();
         alert(data.error || 'Gagal memadam set data.');
@@ -1870,7 +1871,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Jurulatih Random Forest'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Mengeksport data Ridership dari pangkalan data, melatih model Random Forest pada pembahagian 80:20, dan menyimpan model sebagai fail Pickle (.pkl).'}
+                {'Melatih semula model menggunakan semua data bersama, lama dan yang baru dimuat naik. Masa tren dan laluan popular pada komputer ini turut dikemas kini. Untuk mengemas kini laman web sebenar, commit dan push fail baharu.'}
               </p>
 
               {!datasetExists && !trainingModel && (
@@ -2044,7 +2045,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                 <UploadCloud className="w-5 h-5 text-indigo-500" />
                 <h3 className="font-display text-lg font-bold text-slate-800">{'Muat Naik Set Data CSV'}</h3>
               </div>
-              <p className="text-xs text-slate-500 mb-4">{'Muat naik fail CSV dengan data ridership sejarah. Fail akan disimpan ke pelayan untuk latihan. Tiada perubahan pangkalan data dilakukan.'}</p>
+              <p className="text-xs text-slate-500 mb-4">{'Tambah fail CSV dengan data penumpang baharu. Fail ini ditambah kepada data lama, bukan menggantikannya. Jika baris mengulangi tarikh, jam dan laluan lama, angka baharu digunakan. Selepas muat naik, pergi ke tab model ML dan latih semula model.'}</p>
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <input type="file" accept=".csv" onChange={handleFileChange} className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
@@ -2066,8 +2067,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                     <FileSpreadsheet className="w-5 h-5 text-indigo-500" />
                     <h3 className="font-display text-lg font-bold text-slate-800">{'Set Data Semasa'}</h3>
                   </div>
-                  <button onClick={handleClearDataset} disabled={clearingDataset} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {clearingDataset ? 'Memadam...' : 'Kosongkan Set Data'}
+                  <button onClick={handleClearDataset} disabled={clearingDataset || !datasetOverview.uploadedFiles} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
+                    {clearingDataset ? 'Memadam...' : 'Buang Fail Dimuat Naik'}
                   </button>
                 </div>
                 <div className="space-y-1 text-sm mb-4">

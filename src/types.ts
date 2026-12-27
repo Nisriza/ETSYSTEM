@@ -101,8 +101,9 @@ export interface Recommendation {
   holidayDate: string;
   origin: string;
   destination: string;
-  demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
-  predictedRidership?: number;
+  /** null when there is no prediction for the route. */
+  demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
+  predictedRidership?: number | null;
   recommendation: string;
   recommendedDate?: string | null;
 }

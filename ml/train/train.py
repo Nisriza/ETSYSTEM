@@ -12,7 +12,13 @@ from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-PROGRESS_PATH = os.path.join(os.path.dirname(__file__), 'train_progress.json')
+TRAIN_DIR = os.path.dirname(os.path.abspath(__file__))
+# The website reads the model from ml/, one folder above this script.
+ML_DIR = os.path.dirname(TRAIN_DIR)
+PROJECT_ROOT = os.path.dirname(ML_DIR)
+sys.path.insert(0, ML_DIR)
+
+PROGRESS_PATH = os.path.join(TRAIN_DIR, 'train_progress.json')
 
 COLUMNS = ['date', 'time', 'origin', 'destination', 'ridership_count']
 
@@ -23,11 +29,12 @@ def write_progress(percent, message):
 
 
 def resolve_csv_paths(args):
-    """Accept a directory (globbed for ets_YYYY.csv) and/or explicit CSV files."""
+    """Accept a directory (yearly files, then admin uploads) and/or CSV files."""
     paths = []
     for a in args:
         if os.path.isdir(a):
             matched = sorted(glob.glob(os.path.join(a, 'ets_[0-9][0-9][0-9][0-9].csv')))
+            matched += sorted(glob.glob(os.path.join(a, 'ets_historical_*.csv')))
             if not matched:
                 matched = sorted(glob.glob(os.path.join(a, '*.csv')))
             paths.extend(matched)
@@ -54,6 +61,34 @@ def parse_dates(series):
         fallback = pd.to_datetime(s[mask], dayfirst=True, errors='coerce')
         out.loc[mask] = fallback
     return out
+
+
+def keep_newest_rows(df):
+    """
+    Keep one row per date + hour + route. Files are loaded oldest first and admin
+    uploads last, so when a new file repeats old rows, the new numbers win.
+    """
+    key = pd.DataFrame({
+        'date': parse_dates(df['date']),
+        'hour': parse_hours(df['time']),
+        'origin': df['origin'].astype(str).str.strip(),
+        'destination': df['destination'].astype(str).str.strip(),
+    })
+    return df[~key.duplicated(keep='last')].reset_index(drop=True)
+
+
+def write_route_coverage(df):
+    """List the routes the model has learned, so new stations become searchable."""
+    pairs = df[['origin', 'destination']].drop_duplicates().sort_values(['origin', 'destination'])
+    coverage = {
+        'generated_from': 'ml/train/ets_*.csv',
+        'rows': int(len(df)),
+        'origins': sorted(pairs['origin'].unique().tolist()),
+        'destinations': sorted(pairs['destination'].unique().tolist()),
+        'routes': pairs.to_dict('records'),
+    }
+    with open(os.path.join(ML_DIR, 'route_coverage.json'), 'w', encoding='utf-8') as handle:
+        json.dump(coverage, handle, indent=2, ensure_ascii=False)
 
 
 def parse_hours(series):
@@ -155,7 +190,7 @@ def build_daily_predictions(df_train, dates, holiday_dates):
         'demand_level': daily['demand_level'],
     })
 
-    ml_dir = os.path.dirname(__file__)
+    ml_dir = ML_DIR
     csv_path = os.path.join(ml_dir, 'predictions_by_date.csv')
     output.to_csv(csv_path, index=False, lineterminator='\n')
 
@@ -194,7 +229,7 @@ def train_model():
         frames.append(part)
 
     df = pd.concat(frames, ignore_index=True)
-    df = df.drop_duplicates().reset_index(drop=True)
+    df = keep_newest_rows(df)
 
     total_records = len(df)
     if total_records == 0:
@@ -205,7 +240,7 @@ def train_model():
 
     df_train = df.copy()
 
-    db_path = os.path.join(os.path.dirname(__file__), '..', 'ets_system.db')
+    db_path = os.path.join(PROJECT_ROOT, 'ets_system.db')
     holiday_dates = set()
     try:
         conn = sqlite3.connect(db_path)
@@ -263,11 +298,19 @@ def train_model():
     mae = mean_absolute_error(y_test, preds)
     rmse = np.sqrt(mean_squared_error(y_test, preds))
 
+    # The scores above come from the 80:20 split. The newest 20% was only used for
+    # checking, so train once more on every row. Otherwise the website model would
+    # never learn from a newly uploaded file, which is always the newest data.
+    write_progress(70, "Training the final model on all data, including the newest...")
+    del model, preds, X_train, X_test, y_train, y_test
+    model = RandomForestRegressor(n_estimators=20, n_jobs=-1, random_state=42)
+    model.fit(X, y)
+
     write_progress(90, "Saving model...")
 
     # Commit gzip-compressed: ~150 MB raw becomes ~38 MB, below Vercel's 100 MB
     # per-file upload limit. predict.py inflates it in memory at cold start.
-    ml_dir = os.path.dirname(__file__)
+    ml_dir = ML_DIR
     model_path = os.path.join(ml_dir, 'model.pkl.gz')
     cols_path = os.path.join(ml_dir, 'model_cols.pkl')
     with gzip.open(model_path, 'wb') as handle:
@@ -277,15 +320,21 @@ def train_model():
     # Also export a dependency-free copy of the forest for the Vercel Python
     # function. scikit-learn/SciPy cannot fit under Vercel's 225 MB function
     # limit, so api/predict.py walks this binary using only the stdlib.
+    # The website uses this file, so a failure here must stop the run instead of
+    # reporting success while the old model stays in use.
+    from export_forest import export_forest
+    forest_path = export_forest(model, ml_dir)
+    write_route_coverage(df_train)
+    write_progress(91, f"Exported the website model to {os.path.basename(forest_path)}.")
+
+    # Train times and popular routes shown to passengers.
     try:
-        ml_abs = os.path.dirname(os.path.abspath(__file__))
-        if ml_abs not in sys.path:
-            sys.path.insert(0, ml_abs)
-        from export_forest import export_forest
-        forest_path = export_forest(model, ml_abs)
-        write_progress(91, f"Exported dependency-free forest to {os.path.basename(forest_path)}.")
+        import contextlib
+        import build_route_facts
+        with contextlib.redirect_stdout(sys.stderr):  # stdout is for the JSON result
+            build_route_facts.main()
     except Exception as exc:
-        write_progress(91, f"Forest export skipped: {exc}")
+        write_progress(91, f"Train times and popular routes not updated: {exc}")
 
     # Per-date forecast built from the same training data, rewritten on every run.
     write_progress(92, "Building per-date demand predictions...")
@@ -298,7 +347,7 @@ def train_model():
         daily_metrics = {"error": str(exc)}
 
     files_label = f"{len(csv_paths)} CSV file(s)"
-    notes = f"Random Forest trained on {len(df_train)} records from {files_label} (time-aware 80:20 split)."
+    notes = f"Random Forest trained on {len(df_train)} records from {files_label} (scores from a time-aware 80:20 split; final model uses all rows)."
     end_time = pd.Timestamp.now()
     processing_time_sec = (end_time - start_time).total_seconds()
 
@@ -314,7 +363,7 @@ def train_model():
     if daily_metrics is not None:
         metrics["daily"] = daily_metrics
 
-    meta_path = os.path.join(os.path.dirname(__file__), '..', 'model_metadata.json')
+    meta_path = os.path.join(PROJECT_ROOT, 'model_metadata.json')
     with open(meta_path, 'w') as f:
         json.dump(metrics, f)
 

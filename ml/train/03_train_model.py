@@ -10,6 +10,11 @@ import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+ML_DIR = Path(__file__).resolve().parents[1]
+ROOT = ML_DIR.parent
+TRAIN_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = TRAIN_DIR / "reports"
+
 # Kept compatible with the existing predictor (ml/predict.py / api/predict.py)
 FEATURES = ["day_of_week", "is_weekend", "hour", "is_holiday"]
 
@@ -65,9 +70,9 @@ def baseline_predict(y_train: pd.Series, n: int) -> np.ndarray:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train ETS ridership model from processed dataset.")
-    parser.add_argument("--data", default="ml/data/processed/ets_training_dataset.csv", help="Processed training CSV")
-    parser.add_argument("--out-dir", default="ml/models", help="Directory to save model artifacts")
-    parser.add_argument("--metrics-out", default="ml/results/evaluation/metrics.json", help="Metrics JSON output")
+    parser.add_argument("--data", default=str(TRAIN_DIR / "ets_training_dataset.csv"), help="Processed training CSV")
+    parser.add_argument("--out-dir", default=str(TRAIN_DIR / "models"), help="Directory to save model artifacts")
+    parser.add_argument("--metrics-out", default=str(REPORTS_DIR / "metrics.json"), help="Metrics JSON output")
     parser.add_argument("--n-estimators", type=int, default=20)
     parser.add_argument("--test-size", type=float, default=0.2)
     args = parser.parse_args()
@@ -114,9 +119,9 @@ def main() -> None:
     joblib.dump(model, latest_model)
     joblib.dump(list(X.columns), latest_cols)
     # convenience copies for existing app paths
-    Path('ml/model.pkl').parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, Path('ml/model.pkl'))
-    joblib.dump(list(X.columns), Path('ml/model_cols.pkl'))
+    ML_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, ML_DIR / 'model.pkl')
+    joblib.dump(list(X.columns), ML_DIR / 'model_cols.pkl')
 
     # route/station coverage for safe prediction gating
     routes = (
@@ -135,8 +140,7 @@ def main() -> None:
     (out_dir / "route_coverage.json").write_text(json.dumps(coverage, indent=2), encoding="utf-8")
     (out_dir / f"route_coverage_{version}.json").write_text(json.dumps(coverage, indent=2), encoding="utf-8")
     # convenient copies for local predictor / deployment bundle
-    Path('ml/route_coverage.json').write_text(json.dumps(coverage, indent=2), encoding='utf-8')
-    Path('ml/data/processed/route_coverage.json').write_text(json.dumps(coverage, indent=2), encoding='utf-8')
+    (ML_DIR / 'route_coverage.json').write_text(json.dumps(coverage, indent=2), encoding='utf-8')
 
     metadata = {
         "version": version,
@@ -158,7 +162,7 @@ def main() -> None:
     (out_dir / "model_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     Path(args.metrics_out).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     # convenience copy at project root for existing app code
-    Path("model_metadata.json").write_text(json.dumps({
+    (ROOT / "model_metadata.json").write_text(json.dumps({
         "mae": round(mae, 2),
         "rmse": round(rmse, 2),
         "r2": round(r2, 2),

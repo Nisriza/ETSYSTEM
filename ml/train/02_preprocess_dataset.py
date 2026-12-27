@@ -7,6 +7,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+TRAIN_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = TRAIN_DIR / "reports"
+
 REQUIRED_COLS = ["date", "time", "origin", "destination", "ridership_count"]
 ALIASES = {
     "ridership": "ridership_count",
@@ -75,11 +78,13 @@ def load_holidays(path: str | None) -> set[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Preprocess ETS historical ridership data into a training dataset.")
-    parser.add_argument("inputs", nargs="+", help="CSV files or directories containing ets_YYYY.csv")
+    parser.add_argument("inputs", nargs="*", help="CSV files or directories containing ets_YYYY.csv (default: this folder)")
     parser.add_argument("--holidays", default="", help="Optional holidays CSV with a date column (ISO or DD/MM/YYYY)")
-    parser.add_argument("--out", default="ml/data/processed/ets_training_dataset.csv", help="Output processed CSV")
-    parser.add_argument("--report", default="ml/results/evaluation/preprocess_report.json", help="Output JSON report")
+    parser.add_argument("--out", default=str(TRAIN_DIR / "ets_training_dataset.csv"), help="Output processed CSV")
+    parser.add_argument("--report", default=str(REPORTS_DIR / "preprocess_report.json"), help="Output JSON report")
     args = parser.parse_args()
+    if not args.inputs:
+        args.inputs = [str(TRAIN_DIR)]
 
     df = load_inputs(args.inputs)
     missing = [c for c in REQUIRED_COLS if c not in df.columns]

@@ -8,6 +8,9 @@ import joblib
 import numpy as np
 import pandas as pd
 
+TRAIN_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = TRAIN_DIR / "reports"
+
 FEATURES = ["day_of_week", "is_weekend", "hour", "is_holiday"]
 
 
@@ -22,15 +25,15 @@ def parse_date(s: str) -> pd.Timestamp:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate predictions for a route/date/time using trained model.")
-    parser.add_argument("--model", default="ml/models/model.pkl")
-    parser.add_argument("--cols", default="ml/models/model_cols.pkl")
-    parser.add_argument("--coverage", default="ml/models/route_coverage.json")
+    parser.add_argument("--model", default=str(TRAIN_DIR / "models" / "model.pkl"))
+    parser.add_argument("--cols", default=str(TRAIN_DIR / "models" / "model_cols.pkl"))
+    parser.add_argument("--coverage", default=str(TRAIN_DIR / "models" / "route_coverage.json"))
     parser.add_argument("--origin", required=True)
     parser.add_argument("--destination", required=True)
     parser.add_argument("--date", required=True, help="YYYY-MM-DD or DD/MM/YYYY")
     parser.add_argument("--time", default="08:00:00")
     parser.add_argument("--is-holiday", type=int, default=0)
-    parser.add_argument("--out", default="ml/results/predictions/single_prediction.json")
+    parser.add_argument("--out", default=str(REPORTS_DIR / "single_prediction.json"))
     args = parser.parse_args()
 
     model = joblib.load(args.model)

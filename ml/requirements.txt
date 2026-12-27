@@ -1,4 +1,4 @@
-# Python dependencies for ml/predict.py and ml/train.py.
+# Python dependencies for ml/predict.py and ml/train/train.py.
 #
 # Pinned to the versions that produced the local ml/model.pkl.gz so unpickling
 # does not emit an "InconsistentVersionWarning" and predictions stay identical.
