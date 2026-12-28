@@ -133,7 +133,7 @@ const COPY = {
       registerLink: 'New here? Create an account',
       credit: 'Photo: philip.mallis · CC BY-SA 2.0',
       stats: [
-        ['44', 'ETS stops on the corridor'],
+        ['46', 'ETS stops on the network'],
         ['5', 'ETS-only stations'],
         ['1 min', 'to a demand forecast'],
       ],
@@ -154,10 +154,10 @@ const COPY = {
     },
     network: {
       eyebrow: 'The corridor',
-      title: 'One corridor, nine states and territories, forty-four ETS stops',
-      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. The map groups stops by state from north to south, then lists the stations inside each state so you can see where the line connects. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
+      title: 'One corridor, nine states and territories, forty-six ETS stops',
+      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. Tap a station to see how many stations it connects to, and which ones you can reach without changing trains. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
       footnote:
-        'Stations and direct connections follow KTMB’s ETS timetable effective 1 June 2026. The map is schematic, not to scale.',
+        'Stations and direct connections follow KTMB’s ETS timetable effective 1 January 2027. The map is schematic, not to scale.',
     },
     services: {
       eyebrow: 'ETS vs other KTMB services',
@@ -323,7 +323,7 @@ const COPY = {
       registerLink: 'Baharu di sini? Cipta akaun',
       credit: 'Foto: philip.mallis · CC BY-SA 2.0',
       stats: [
-        ['44', 'perhentian ETS di koridor'],
+        ['46', 'perhentian ETS di rangkaian'],
         ['5', 'stesen ETS sahaja'],
         ['1 min', 'untuk satu ramalan'],
       ],
@@ -344,10 +344,10 @@ const COPY = {
     },
     network: {
       eyebrow: 'Koridor',
-      title: 'Satu koridor, sembilan negeri dan wilayah, empat puluh empat perhentian ETS',
-      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Peta ini mengelompokkan perhentian mengikut negeri dari utara ke selatan, kemudian menyenaraikan stesen di dalam setiap negeri supaya anda dapat melihat di mana laluan bersambung. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
+      title: 'Satu koridor, sembilan negeri dan wilayah, empat puluh enam perhentian ETS',
+      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Tekan stesen untuk melihat ia bersambung dengan berapa stesen, dan stesen mana yang boleh dituju tanpa bertukar tren. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
       footnote:
-        'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Jun 2026. Peta ini skematik, bukan mengikut skala.',
+        'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Januari 2027. Peta ini skematik, bukan mengikut skala.',
     },
     services: {
       eyebrow: 'ETS berbanding perkhidmatan KTMB lain',

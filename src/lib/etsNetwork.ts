@@ -1,7 +1,7 @@
 /**
  * The ETS network as published by KTMB in the "Jadual Tren ETS" timetable
- * effective 1 June 2026. This is the single source of truth for the landing
- * page map and for the ETS-only station connections shown in the UI.
+ * effective 1 January 2027. This is the single source of truth for the landing
+ * page map. Which stations share a train is in etsConnections.ts.
  *
  * Naming follows KTMB's current station names. Coordinates are approximate
  * station locations used only to draw the schematic corridor map; they are not
@@ -14,7 +14,7 @@ export interface EtsStation {
   longitude: number;
   /** True when no KTM Komuter / Intercity diesel service calls here. */
   etsOnly: boolean;
-  /** 1 = Padang Besar (north) … 44 = JB Sentral (south). */
+  /** 1 = Padang Besar (north) … 45 = JB Sentral (south). */
   order: number;
   /** Major interchange / endpoint shown with a larger bubble. */
   hub?: boolean;
@@ -52,80 +52,33 @@ export const ETS_STATIONS: EtsStation[] = [
   { name: 'Bandar Tasik Selatan', state: 'Kuala Lumpur', latitude: 3.08, longitude: 101.71, etsOnly: false, order: 29 },
   { name: 'Kajang', state: 'Selangor', latitude: 2.98, longitude: 101.79, etsOnly: false, order: 30 },
   { name: 'Seremban', state: 'Negeri Sembilan', latitude: 2.72, longitude: 101.94, etsOnly: false, order: 31 },
-  { name: 'Pulau Sebang/Tampin', state: 'Melaka', latitude: 2.47, longitude: 102.23, etsOnly: false, order: 32 },
-  { name: 'Batang Melaka', state: 'Melaka', latitude: 2.41, longitude: 102.28, etsOnly: false, order: 33 },
-  { name: 'Gemas', state: 'Negeri Sembilan', latitude: 2.58, longitude: 102.61, etsOnly: false, order: 34, hub: true },
-  { name: 'Segamat', state: 'Johor', latitude: 2.51, longitude: 102.81, etsOnly: false, order: 35 },
-  { name: 'Labis', state: 'Johor', latitude: 2.38, longitude: 103.02, etsOnly: false, order: 36 },
-  { name: 'Bekok', state: 'Johor', latitude: 2.35, longitude: 103.13, etsOnly: false, order: 37 },
-  { name: 'Paloh', state: 'Johor', latitude: 2.28, longitude: 103.2, etsOnly: false, order: 38 },
-  { name: 'Kluang', state: 'Johor', latitude: 2.03, longitude: 103.32, etsOnly: false, order: 39 },
-  { name: 'Rengam', state: 'Johor', latitude: 1.88, longitude: 103.4, etsOnly: false, order: 40 },
-  { name: 'Layang-Layang', state: 'Johor', latitude: 1.75, longitude: 103.5, etsOnly: false, order: 41 },
-  { name: 'Kulai', state: 'Johor', latitude: 1.66, longitude: 103.6, etsOnly: false, order: 42 },
-  { name: 'Kempas Baru', state: 'Johor', latitude: 1.53, longitude: 103.72, etsOnly: false, order: 43 },
-  { name: 'JB Sentral', state: 'Johor', latitude: 1.46, longitude: 103.76, etsOnly: false, order: 44, hub: true },
+  { name: 'Rembau', state: 'Negeri Sembilan', latitude: 2.59, longitude: 102.09, etsOnly: false, order: 32 },
+  { name: 'Pulau Sebang/Tampin', state: 'Melaka', latitude: 2.47, longitude: 102.23, etsOnly: false, order: 33 },
+  { name: 'Batang Melaka', state: 'Melaka', latitude: 2.41, longitude: 102.28, etsOnly: false, order: 34 },
+  { name: 'Gemas', state: 'Negeri Sembilan', latitude: 2.58, longitude: 102.61, etsOnly: false, order: 35, hub: true },
+  { name: 'Segamat', state: 'Johor', latitude: 2.51, longitude: 102.81, etsOnly: false, order: 36 },
+  { name: 'Labis', state: 'Johor', latitude: 2.38, longitude: 103.02, etsOnly: false, order: 37 },
+  { name: 'Bekok', state: 'Johor', latitude: 2.35, longitude: 103.13, etsOnly: false, order: 38 },
+  { name: 'Paloh', state: 'Johor', latitude: 2.28, longitude: 103.2, etsOnly: false, order: 39 },
+  { name: 'Kluang', state: 'Johor', latitude: 2.03, longitude: 103.32, etsOnly: false, order: 40 },
+  { name: 'Rengam', state: 'Johor', latitude: 1.88, longitude: 103.4, etsOnly: false, order: 41 },
+  { name: 'Layang-Layang', state: 'Johor', latitude: 1.75, longitude: 103.5, etsOnly: false, order: 42 },
+  { name: 'Kulai', state: 'Johor', latitude: 1.66, longitude: 103.6, etsOnly: false, order: 43 },
+  { name: 'Kempas Baru', state: 'Johor', latitude: 1.53, longitude: 103.72, etsOnly: false, order: 44 },
+  { name: 'JB Sentral', state: 'Johor', latitude: 1.46, longitude: 103.76, etsOnly: false, order: 45, hub: true },
 ];
+
+/** Off the main corridor, on the Port Klang line. A few ETS trains start or end here. */
+export const SUBANG_JAYA: EtsStation = {
+  name: 'Subang Jaya', state: 'Selangor', latitude: 3.08, longitude: 101.59, etsOnly: false, order: 0,
+};
+
+export const ALL_ETS_STATIONS: EtsStation[] = [...ETS_STATIONS, SUBANG_JAYA];
 
 export const ETS_ONLY_STATIONS = ETS_STATIONS.filter((station) => station.etsOnly).map(
   (station) => station.name
 );
 
-/**
- * Direct ETS destinations from the five ETS-only stops, read from the same
- * timetable. Batu Gajah, Kampar and Tapah Road are served by long-distance
- * services, so they reach the whole corridor. Sungkai and Slim River are only
- * served by the KL Sentral–Ipoh shuttle pattern.
- */
-const KL_IPOH_CORRIDOR = [
-  'KL Sentral',
-  'Kuala Lumpur',
-  'Kepong Sentral',
-  'Sungai Buloh',
-  'Rawang',
-  'Tanjung Malim',
-  'Slim River',
-  'Sungkai',
-  'Tapah Road',
-  'Kampar',
-  'Batu Gajah',
-  'Ipoh',
-];
-
-const ALL_OTHER_STATIONS = ETS_STATIONS.map((station) => station.name);
-
-export const ETS_ONLY_CONNECTIONS: Record<string, string[]> = {
-  'Batu Gajah': ALL_OTHER_STATIONS.filter((name) => name !== 'Batu Gajah'),
-  Kampar: ALL_OTHER_STATIONS.filter((name) => name !== 'Kampar'),
-  'Tapah Road': ALL_OTHER_STATIONS.filter((name) => name !== 'Tapah Road'),
-  Sungkai: KL_IPOH_CORRIDOR.filter((name) => name !== 'Sungkai'),
-  'Slim River': KL_IPOH_CORRIDOR.filter((name) => name !== 'Slim River'),
-};
-
-/** Short endpoint summary used in the map detail panel. */
-export const ETS_ONLY_SUMMARY: Record<string, { en: string; bm: string }> = {
-  'Batu Gajah': {
-    en: 'Long-distance ETS services: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat and JB Sentral.',
-    bm: 'Perkhidmatan ETS jarak jauh: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat dan JB Sentral.',
-  },
-  Kampar: {
-    en: 'Long-distance ETS services: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat and JB Sentral.',
-    bm: 'Perkhidmatan ETS jarak jauh: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat dan JB Sentral.',
-  },
-  'Tapah Road': {
-    en: 'Long-distance ETS services: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat and JB Sentral.',
-    bm: 'Perkhidmatan ETS jarak jauh: KL Sentral, Ipoh, Butterworth, Padang Besar, Segamat dan JB Sentral.',
-  },
-  Sungkai: {
-    en: 'KL Sentral–Ipoh ETS services only, following the 11 intermediate stops on that corridor.',
-    bm: 'Perkhidmatan ETS KL Sentral–Ipoh sahaja, melalui 11 perhentian pertengahan di koridor itu.',
-  },
-  'Slim River': {
-    en: 'KL Sentral–Ipoh ETS services only, following the 11 intermediate stops on that corridor.',
-    bm: 'Perkhidmatan ETS KL Sentral–Ipoh sahaja, melalui 11 perhentian pertengahan di koridor itu.',
-  },
-};
-
 export function etsStationByName(name: string): EtsStation | undefined {
-  return ETS_STATIONS.find((station) => station.name === name);
+  return ALL_ETS_STATIONS.find((station) => station.name === name);
 }
