@@ -230,7 +230,7 @@ def run_prediction(payload):
         prediction = 0.0
         std = 0.0
 
-    predicted = max(10, int(round(float(prediction))))
+    predicted = max(1, int(round(float(prediction))))
     if predicted <= 50:
         demand_level = 'Low'
     elif predicted <= 100:
