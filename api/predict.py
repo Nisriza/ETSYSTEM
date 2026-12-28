@@ -195,7 +195,7 @@ def run_prediction(payload):
     if not _is_supported(data_origin, data_destination, columns):
         return _no_prediction(
             payload,
-            'Not enough past data for this route yet.',
+            'Crowd estimate not available for this route yet.',
             'no_data',
         )
 

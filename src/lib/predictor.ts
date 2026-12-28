@@ -154,7 +154,7 @@ function noPrediction(reason: NoPredictionReason): PredictionResult {
     demandLevel: null,
     reason,
     message: reason === 'no_data'
-      ? 'Not enough past data for this route yet.'
+      ? 'Crowd estimate not available for this route yet.'
       : 'The prediction service is not available right now.',
   };
 }

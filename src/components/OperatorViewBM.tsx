@@ -517,7 +517,6 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="predict-grid">
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 md:p-8" id="predict-flow-card">
               <div className="mb-6" id="predict-header">
-                <span className="bg-indigo-50 border border-indigo-100 text-indigo-600 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md">{'Diagnostik Berkuasa ML'}</span>
                 <h3 className="font-display text-xl font-bold text-slate-800 mt-2">{'Perancang Ramalan Permintaan Laluan'}</h3>
                 <p className="text-xs text-slate-500 mt-1">{'Pilih asal, destinasi, tarikh dan masa untuk menganggar tahap permintaan.'}</p>
               </div>

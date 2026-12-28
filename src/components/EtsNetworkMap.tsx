@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, MapPin, Train } from 'lucide-react';
 import { ALL_ETS_STATIONS, ETS_STATIONS, SUBANG_JAYA, type EtsStation } from '../lib/etsNetwork.ts';
 import { ETS_CONNECTIONS, ETS_CONNECTIONS_EFFECTIVE, KTMB_TIMETABLE_URL } from '../lib/etsConnections.ts';
@@ -7,6 +7,8 @@ interface EtsNetworkMapProps {
   lang: 'en' | 'bm';
   /** Denser layout for the signed-in passenger dashboard. */
   compact?: boolean;
+  /** Fills the journey planner with the chosen route. */
+  onPlan?: (origin: string, destination: string) => void;
 }
 
 const COPY = {
@@ -15,9 +17,12 @@ const COPY = {
     shared: 'Shared with Komuter / Intercity',
     hub: 'Interchange hub',
     selected: 'Selected station',
-    directTo: (name: string) => `From ${name} you can go straight to`,
+    chooseFrom: (name: string) => `Where do you want to go from ${name}?`,
+    choosePlaceholder: 'Choose a destination',
+    directResult: 'Direct train, no changing.',
+    plan: 'Use this route',
     connections: (n: number) => `${n} direct connections`,
-    changeNote: 'One train, no changing. For any other ETS station, you need to change trains.',
+    changeNote: 'The list shows stations with a direct train. For any other ETS station, you need to change trains.',
     listTitle: 'How many stations does each station connect to?',
     listHint: 'Tap a station to see where its trains go.',
     source: (date: string) => `Based on KTMB’s ETS timetable effective ${date}.`,
@@ -44,9 +49,12 @@ const COPY = {
     shared: 'Dikongsi dengan Komuter / Intercity',
     hub: 'Hab pertukaran',
     selected: 'Stesen dipilih',
-    directTo: (name: string) => `Dari ${name} anda boleh terus ke`,
+    chooseFrom: (name: string) => `Anda mahu ke mana dari ${name}?`,
+    choosePlaceholder: 'Pilih destinasi',
+    directResult: 'Tren terus, tanpa bertukar.',
+    plan: 'Guna laluan ini',
     connections: (n: number) => `${n} sambungan terus`,
-    changeNote: 'Satu tren sahaja, tanpa bertukar. Untuk stesen ETS lain, anda perlu bertukar tren.',
+    changeNote: 'Senarai ini menunjukkan stesen yang ada tren terus. Untuk stesen ETS lain, anda perlu bertukar tren.',
     listTitle: 'Setiap stesen bersambung dengan berapa stesen?',
     listHint: 'Tekan stesen untuk melihat ke mana trennya pergi.',
     source: (date: string) => `Berdasarkan jadual ETS KTMB berkuat kuasa ${date}.`,
@@ -121,9 +129,10 @@ const stationsByState: [string, EtsStation[]][] = [...new Set(ALL_ETS_STATIONS.m
   ALL_ETS_STATIONS.filter((s) => s.state === state),
 ]);
 
-export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapProps) {
+export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetworkMapProps) {
   const c = COPY[lang];
   const [selectedName, setSelectedName] = useState('KL Sentral');
+  const [destination, setDestination] = useState('');
 
   const rows = useMemo<MapRow[]>(() => {
     const result: MapRow[] = [];
@@ -153,6 +162,8 @@ export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapPr
   }, []);
 
   const selected = ALL_ETS_STATIONS.find((station) => station.name === selectedName) ?? ETS_STATIONS[0];
+  // Changing the station can make the old destination unreachable.
+  useEffect(() => setDestination(''), [selectedName]);
   const isBranch = selected.name === SUBANG_JAYA.name;
   const selectedIndex = ETS_STATIONS.findIndex((station) => station.name === selected.name);
   const previous = selectedIndex > 0 ? ETS_STATIONS[selectedIndex - 1] : undefined;
@@ -437,17 +448,49 @@ export default function EtsNetworkMap({ lang, compact = false }: EtsNetworkMapPr
           <p className="font-display text-lg font-extrabold text-brand-800">
             {c.connections(selectedConnections.length)}
           </p>
-          <p className="mt-0.5 text-[11.5px] font-semibold text-[#5b6b7f]">{c.directTo(selected.name)}:</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {selectedConnections.map((name) => (
-              <span
-                key={name}
-                className="rounded-full border border-[#dbe4ee] bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-semibold text-[#475569]"
-              >
-                {name}
-              </span>
-            ))}
-          </div>
+          <label className="mt-1.5 block sm:max-w-sm">
+            <span className="block text-[12px] font-semibold text-[#334155]">{c.chooseFrom(selected.name)}</span>
+            <select
+              id="ets-destination-select"
+              value={destination}
+              onChange={(event) => setDestination(event.target.value)}
+              className="mt-1.5 h-10 w-full rounded-sm border border-[#dbe4ee] bg-white px-2.5 text-[12.5px] font-semibold text-[#1e293b] outline-none transition focus:border-brand-500"
+            >
+              <option value="">{c.choosePlaceholder}</option>
+              {stationsByState.map(([state, stations]) => {
+                const reachable = stations.filter((station) => selectedConnections.includes(station.name));
+                return reachable.length > 0 ? (
+                  <optgroup key={state} label={stateLabel(state, lang)}>
+                    {reachable.map((station) => (
+                      <option key={station.name} value={station.name}>
+                        {station.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
+            </select>
+          </label>
+          {destination && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2" id="ets-destination-result">
+              <p className="text-[12.5px] text-[#334155]">
+                <span className="font-extrabold text-brand-900">
+                  {selected.name} → {destination}
+                </span>{' '}
+                · {c.directResult}
+              </p>
+              {onPlan && (
+                <button
+                  type="button"
+                  onClick={() => onPlan(selected.name, destination)}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-sm bg-brand-700 px-3 py-2 text-[11.5px] font-bold text-white transition hover:bg-brand-800"
+                >
+                  {c.plan}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
           <p className="mt-2 text-[11px] leading-relaxed text-[#5b6b7f]">{c.changeNote}</p>
         </div>
 

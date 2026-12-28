@@ -1561,7 +1561,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
         recommendationText = pred.supported
           ? `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`
           : pred.reason === 'no_data'
-            ? "We don't have enough past data for this route yet, so we can't estimate the crowd. Please check the KTMB timetable."
+            ? "We can't estimate the crowd for this route yet. Please check the KTMB timetable."
             : 'The prediction service is not available right now. Please try again later.';
       }
 

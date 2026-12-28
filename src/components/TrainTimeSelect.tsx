@@ -7,10 +7,13 @@ interface TrainOption {
   arrival?: string;
   nextDay?: boolean;
   service?: string;
+  friSunOnly?: boolean;
 }
 
 interface RouteTimes {
   options: TrainOption[];
+  fromTimetable?: boolean;
+  needsChange?: boolean;
   nearby: { origin: string; destination: string } | null;
 }
 
@@ -38,8 +41,10 @@ const COPY = {
     arrives: 'arrives',
     nextDay: 'next day',
     around: 'Around',
+    friSun: 'Fri–Sun only',
+    timetableNote: 'Departure times from the KTMB timetable (from 1 January 2027).',
     exactNote: 'Departure times from the KTMB timetable (from 1 June 2026).',
-    hourNote: '"Around" times are the hours when trains usually ran in recent records. Check the exact minute with KTMB.',
+    hourNote: '"Around" times are the hours when trains usually run. Check the exact minute with KTMB.',
   },
   bm: {
     loading: 'Memuatkan masa tren...',
@@ -50,23 +55,29 @@ const COPY = {
     arrives: 'tiba',
     nextDay: 'hari berikutnya',
     around: 'Sekitar',
+    friSun: 'Jumaat–Ahad sahaja',
+    timetableNote: 'Masa bertolak daripada jadual KTMB (mulai 1 Januari 2027).',
     exactNote: 'Masa bertolak daripada jadual KTMB (mulai 1 Jun 2026).',
-    hourNote: 'Masa "Sekitar" ialah jam tren biasanya beroperasi dalam rekod terkini. Semak minit tepat dengan KTMB.',
+    hourNote: 'Masa "Sekitar" ialah jam tren biasanya beroperasi. Semak minit tepat dengan KTMB.',
   },
 } as const;
 
 export const NO_DATA_COPY = {
   en: {
-    title: 'Not enough past data',
-    body: "We don't have enough past data for this route yet, so we can't estimate the crowd.",
+    title: 'Crowd estimate not available',
+    body: "We can't estimate the crowd for this route yet.",
+    changeTitle: 'No direct train',
+    changeBody: 'You need to change trains on this route.',
     nearby: 'You can try this nearby route instead:',
     ktmb: 'Please check the KTMB timetable for train times.',
     unavailable: 'The prediction service is not available right now. Please try again in a moment.',
     unavailableTitle: 'Prediction not available',
   },
   bm: {
-    title: 'Data lepas tidak mencukupi',
-    body: 'Kami belum ada data lepas yang mencukupi untuk laluan ini, jadi kami tidak dapat menganggar kesesakan.',
+    title: 'Anggaran kesesakan tidak tersedia',
+    body: 'Kami belum dapat menganggar kesesakan untuk laluan ini.',
+    changeTitle: 'Tiada tren terus',
+    changeBody: 'Anda perlu bertukar tren untuk laluan ini.',
     nearby: 'Anda boleh cuba laluan berdekatan ini:',
     ktmb: 'Sila semak jadual KTMB untuk masa tren.',
     unavailable: 'Perkhidmatan ramalan tidak tersedia buat masa ini. Sila cuba sebentar lagi.',
@@ -125,7 +136,7 @@ export default function TrainTimeSelect({
   const label = (o: TrainOption) => {
     if (!o.exact) return `${c.around} ${o.value}`;
     const arrival = o.arrival ? ` → ${c.arrives} ${o.arrival}${o.nextDay ? ` (${c.nextDay})` : ''}` : '';
-    return `${o.value}${arrival}${o.service ? ` · ${o.service}` : ''}`;
+    return `${o.value}${arrival}${o.service ? ` · ${o.service}` : ''}${o.friSunOnly ? ` · ${c.friSun}` : ''}`;
   };
   const placeholder = !ready ? c.pickRoute : failed ? c.failed : !times ? c.loading : c.none;
   const noData = NO_DATA_COPY[lang];
@@ -145,7 +156,7 @@ export default function TrainTimeSelect({
       </select>
       {!compact && options.length > 0 && (
         <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed" id="train-time-note">
-          {[options.some((o) => o.exact) && c.exactNote, options.some((o) => !o.exact) && c.hourNote].filter(Boolean).join(' ')}
+          {times?.fromTimetable ? c.timetableNote : [options.some((o) => o.exact) && c.exactNote, options.some((o) => !o.exact) && c.hourNote].filter(Boolean).join(' ')}
         </p>
       )}
       {!compact && failed && (
@@ -155,9 +166,9 @@ export default function TrainTimeSelect({
       )}
       {!compact && times && options.length === 0 && (
         <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-slate-700 leading-relaxed" id="no-data-notice">
-          <p className="font-bold text-amber-800">{noData.title}</p>
-          <p className="mt-1">{noData.body}</p>
-          {times.nearby
+          <p className="font-bold text-amber-800">{times.needsChange ? noData.changeTitle : noData.title}</p>
+          <p className="mt-1">{times.needsChange ? noData.changeBody : noData.body}</p>
+          {times.nearby && !times.needsChange
             ? <p className="mt-1">{noData.nearby} <span className="font-bold">{times.nearby.origin} → {times.nearby.destination}</span></p>
             : <p className="mt-1">{noData.ktmb}</p>}
         </div>

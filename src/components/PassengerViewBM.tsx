@@ -551,7 +551,6 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="search-grid">
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 md:p-8" id="predictive-flow-card">
               <div className="mb-6" id="search-flow-header">
-                <span className="bg-indigo-50 border border-indigo-100 text-indigo-600 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md">{'Diagnostik Berkuasa ML'}</span>
                 <h3 className="font-display text-xl font-bold text-slate-800 mt-2">{'Perancang Ramalan Permintaan Laluan'}</h3>
                 <p className="text-xs text-slate-500 mt-1">{'Pilih titik perjalanan anda untuk menganggarkan jumlah penumpang dan tahap permintaan.'}</p>
               </div>
@@ -1353,7 +1352,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
                           <span>{'Ramalan Permintaan'}</span>
-                           <span className={`font-bold ${isHigh ? 'text-orange-600' : 'text-emerald-600'}`}>{({ Low: 'Rendah', Medium: 'Sederhana', High: 'Tinggi', 'Very High': 'Sangat Tinggi' } as Record<string, string>)[rec.demandLevel ?? ''] || 'Data tidak mencukupi'}</span>
+                           <span className={`font-bold ${isHigh ? 'text-orange-600' : 'text-emerald-600'}`}>{({ Low: 'Rendah', Medium: 'Sederhana', High: 'Tinggi', 'Very High': 'Sangat Tinggi' } as Record<string, string>)[rec.demandLevel ?? ''] || 'Tidak tersedia'}</span>
                         </div>
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full transition-all ${levelBar}`} />

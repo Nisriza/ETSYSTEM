@@ -2,15 +2,17 @@
  * Server-side helper: which trains can a passenger actually pick on a route,
  * and which routes are the most travelled.
  *
- * Two sources are combined:
+ * Three sources are combined:
  *  1. KTMB timetable (etsTimetable.ts): exact minutes, KL Sentral departures only.
  *  2. src/data/routeFacts.json: built by ml/build_route_facts.py from recent
  *     historical data. Hour only, because the dataset has no minutes.
+ *  3. Full KTMB timetable (etsSchedule.ts): used when a route has no records.
  */
 import fs from 'fs';
 import path from 'path';
 import bundledFacts from '../data/routeFacts.json';
-import { ETS_STATIONS } from './etsNetwork.ts';
+import { ALL_ETS_STATIONS, ETS_STATIONS } from './etsNetwork.ts';
+import { getScheduledTrains } from './etsSchedule.ts';
 import { KL_SENTRAL_NORTHBOUND, KL_SENTRAL_SOUTHBOUND, type EtsDeparture } from './etsTimetable.ts';
 import { toDatasetStation } from './stationNames.ts';
 
@@ -38,6 +40,8 @@ export interface TrainOption {
   arrival?: string;
   nextDay?: boolean;
   service?: string;
+  /** Runs on Friday to Sunday only. */
+  friSunOnly?: boolean;
 }
 
 const FACTS_PATH = path.resolve(process.cwd(), 'src', 'data', 'routeFacts.json');
@@ -94,6 +98,30 @@ function toOption(train: EtsDeparture, destination: string): TrainOption {
 
 const hourOf = (time: string) => parseInt(time.slice(0, 2), 10);
 
+/** Every direct train on this route in the KTMB timetable, earliest first. */
+export function getScheduledOptions(origin: string, destination: string): TrainOption[] {
+  const from = toDatasetStation(origin);
+  const to = toDatasetStation(destination);
+  const options = getScheduledTrains().flatMap((t): TrainOption[] => {
+    const start = t.stops.findIndex((s) => toDatasetStation(s.station) === from);
+    const end = t.stops.findIndex((s) => toDatasetStation(s.station) === to);
+    if (start < 0 || end <= start) return [];
+    const value = t.stops[start].time;
+    const arrival = t.stops[end].time;
+    return [{
+      value,
+      exact: true,
+      arrival,
+      nextDay: arrival < value,
+      service: t.service,
+      ...(t.friSunOnly ? { friSunOnly: true } : {}),
+    }];
+  });
+  return options.sort((a, b) => a.value.localeCompare(b.value));
+}
+
+const ETS_NAMES = new Set(ALL_ETS_STATIONS.map((s) => toDatasetStation(s.name)));
+
 export function getTrainOptions(origin: string, destination: string): TrainOption[] {
   const fact = findFact(origin, destination);
   if (!fact) return [];
@@ -133,12 +161,19 @@ function nearbyRoute(origin: string, destination: string): { origin: string; des
 }
 
 export function getRouteTimes(origin: string, destination: string) {
-  const options = getTrainOptions(origin, destination);
+  const recorded = getTrainOptions(origin, destination);
+  // No records for this route: show the trains KTMB has scheduled instead.
+  const options = recorded.length ? recorded : getScheduledOptions(origin, destination);
+  const bothEts = [origin, destination].every((name) => ETS_NAMES.has(toDatasetStation(name)));
   const { from, to } = getFacts();
   return {
     origin,
     destination,
     options,
+    /** True: the times come from the full KTMB timetable, not from records. */
+    fromTimetable: !recorded.length && options.length > 0,
+    /** True: both are ETS stations but no single train links them. */
+    needsChange: !options.length && bothEts,
     dataFrom: from,
     dataTo: to,
     nearby: options.length ? null : nearbyRoute(origin, destination),

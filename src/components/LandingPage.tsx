@@ -868,7 +868,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
               <p className="text-[13px] leading-relaxed text-[#5b6b7f]">{c.network.body}</p>
             </div>
 
-            <EtsNetworkMap lang={lang} />
+            <EtsNetworkMap lang={lang} onPlan={selectRoute} />
             <div className="mt-12 border-t border-[#e2e8f0] pt-8">
               <EtsTimetable lang={lang} />
             </div>
