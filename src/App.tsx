@@ -395,9 +395,6 @@ function AppContent() {
       <footer className="bg-white border-t border-[#e2e8f0] py-5 text-center text-[10.5px] font-medium text-[#64748b] mt-auto" id="app-footer">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>{isBM ? '© 2026 Perkhidmatan Kereta Api Elektrik Malaysia (ETS). Hak cipta terpelihara.' : '© 2026 Malaysia Electric Train Service (ETS). All rights reserved.'}</span>
-          <span className="flex items-center gap-1 text-[#64748b]">
-            {isBM ? 'Cap Sistem:' : 'System Stamped:'} <span className="bg-[#f1f5f9] text-[#1e293b] px-1.5 py-0.5 rounded font-mono border border-[#e2e8f0]">{'SQLite V3.4'}</span>
-          </span>
         </div>
       </footer>
       {tutorialOpen && user && (

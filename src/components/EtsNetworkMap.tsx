@@ -26,8 +26,6 @@ const COPY = {
     changeNote: 'The list shows stations with a direct train. For any other ETS station, you need to change trains.',
     sharedNote:
       'This stop is also used by KTM Komuter or Intercity services, so it is not ETS-only.',
-    hubNote:
-      'A major stop on the corridor — a common place to change between ETS services and connecting rail or urban transport.',
     stopOf: (n: number, total: number) => `Stop ${n} of ${total}`,
     previous: 'Previous stop',
     next: 'Next stop',
@@ -52,8 +50,6 @@ const COPY = {
     changeNote: 'Senarai ini menunjukkan stesen yang ada tren terus. Untuk stesen ETS lain, anda perlu bertukar tren.',
     sharedNote:
       'Perhentian ini juga digunakan oleh perkhidmatan KTM Komuter atau Intercity, jadi ia bukan ETS sahaja.',
-    hubNote:
-      'Perhentian utama di koridor — tempat biasa untuk bertukar antara perkhidmatan ETS dan pengangkutan rel atau bandar yang bersambung.',
     stopOf: (n: number, total: number) => `Perhentian ${n} daripada ${total}`,
     previous: 'Perhentian sebelum',
     next: 'Perhentian selepas',
@@ -480,9 +476,9 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
           <p className="mt-2 text-[11px] leading-relaxed text-[#5b6b7f]">{c.changeNote}</p>
         </div>
 
-        {!selected.etsOnly && (
+        {!selected.etsOnly && !selected.hub && (
           <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-[#7c8b9d]">
-            {selected.hub ? c.hubNote : c.sharedNote}
+            {c.sharedNote}
           </p>
         )}
       </div>

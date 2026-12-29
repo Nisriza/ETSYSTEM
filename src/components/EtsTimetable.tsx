@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Clock, ExternalLink } from 'lucide-react';
-import { ETS_TIMETABLE_EFFECTIVE, getRides, getRouteSummaries, type Direction } from '../lib/etsTimetable.ts';
+import { getRides, getRouteSummaries, type Direction } from '../lib/etsTimetable.ts';
 
 interface EtsTimetableProps {
   lang: 'en' | 'bm';
@@ -27,7 +27,7 @@ const COPY = {
     nextDay: 'next day',
     showAll: (n: number) => `Show all ${n} trains`,
     showLess: 'Show fewer trains',
-    note: `Times from KTMB, starting ${ETS_TIMETABLE_EFFECTIVE.en}. Please check with KTMB before you travel.`,
+    note: 'Please check with KTMB before you travel.',
     cta: 'Check KTMB times',
   },
   bm: {
@@ -44,7 +44,7 @@ const COPY = {
     nextDay: 'hari esoknya',
     showAll: (n: number) => `Tunjuk semua ${n} tren`,
     showLess: 'Tunjuk lebih sedikit',
-    note: `Masa daripada KTMB, mulai ${ETS_TIMETABLE_EFFECTIVE.bm}. Sila semak dengan KTMB sebelum bertolak.`,
+    note: 'Sila semak dengan KTMB sebelum bertolak.',
     cta: 'Semak masa KTMB',
   },
 } as const;

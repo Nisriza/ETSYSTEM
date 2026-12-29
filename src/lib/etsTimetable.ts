@@ -4,8 +4,6 @@
  */
 import { getScheduledTrains } from './etsSchedule.ts';
 
-export const ETS_TIMETABLE_EFFECTIVE = { en: '1 January 2027', bm: '1 Januari 2027' };
-
 export type Direction = 'north' | 'south';
 
 export interface EtsRide {
