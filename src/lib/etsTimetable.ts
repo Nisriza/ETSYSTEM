@@ -1,18 +1,30 @@
 /**
- * Reference ETS timetable, transcribed from KTMB's "Jadual Tren ETS"
- * effective 1 June 2026 (update 3 April 2026). Only a compact, passenger-facing
- * summary is kept here — the full PDF remains the authority.
- *
- * Times in the departure boards are departures from KL Sentral, with the
- * scheduled arrival at the destination. "+1" marks an arrival on the next day.
+ * Journey facts for the "How long is the train ride?" section, worked out from
+ * the full KTMB timetable (etsSchedule.ts) so both always agree.
  */
+import { getScheduledTrains } from './etsSchedule.ts';
 
-export const ETS_TIMETABLE_EFFECTIVE = { en: '1 June 2026', bm: '1 Jun 2026' };
+export const ETS_TIMETABLE_EFFECTIVE = { en: '1 January 2027', bm: '1 Januari 2027' };
 
-export interface EtsTimetableRow {
-  from: string;
+export type Direction = 'north' | 'south';
+
+export interface EtsRide {
+  train: string;
+  destination: string;
+  direction: Direction;
+  time: string;
+  arrival: string;
+  /** Arrival falls on the following calendar day. */
+  nextDay: boolean;
+  minutes: number;
+  /** Runs on Friday to Sunday only. */
+  friSunOnly: boolean;
+}
+
+export interface EtsRouteSummary {
   to: string;
-  departures: number;
+  /** Trains that run every day. */
+  perDay: number;
   first: string;
   last: string;
   /** Shortest and longest journey. */
@@ -20,56 +32,48 @@ export interface EtsTimetableRow {
   maxMinutes: number;
 }
 
-export const ETS_TIMETABLE_ROWS: EtsTimetableRow[] = [
-  { from: 'KL Sentral', to: 'Ipoh', departures: 18, first: '07:20', last: '22:50', minMinutes: 120, maxMinutes: 155 },
-  { from: 'KL Sentral', to: 'Butterworth', departures: 7, first: '08:05', last: '20:15', minMinutes: 215, maxMinutes: 260 },
-  { from: 'KL Sentral', to: 'Padang Besar', departures: 6, first: '07:20', last: '22:50', minMinutes: 290, maxMinutes: 340 },
-  { from: 'KL Sentral', to: 'JB Sentral', departures: 7, first: '07:55', last: '20:00', minMinutes: 250, maxMinutes: 280 },
-  { from: 'Butterworth', to: 'KL Sentral', departures: 7, first: '05:15', last: '18:45', minMinutes: 215, maxMinutes: 265 },
-  { from: 'Padang Besar', to: 'KL Sentral', departures: 6, first: '07:20', last: '17:00', minMinutes: 290, maxMinutes: 345 },
-];
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
-export type EtsServiceClass = 'Platinum' | 'Gold' | 'Express';
-
-export interface EtsDeparture {
-  time: string;
-  destination: string;
-  arrival: string;
-  /** Arrival falls on the following calendar day. */
-  nextDay?: boolean;
-  train: string;
-  service: EtsServiceClass;
+/** Trains leaving `from`, earliest first. Without `to`, each ride goes to the train's last stop. */
+export function getRides(from: string, to?: string): EtsRide[] {
+  return getScheduledTrains()
+    .flatMap((t): EtsRide[] => {
+      const start = t.stops.findIndex((s) => s.station === from);
+      const end = to ? t.stops.findIndex((s) => s.station === to) : t.stops.length - 1;
+      if (start < 0 || end <= start) return [];
+      const { time } = t.stops[start];
+      const { station, time: arrival } = t.stops[end];
+      const nextDay = arrival < time;
+      return [{
+        train: t.train,
+        destination: station,
+        direction: t.direction,
+        time,
+        arrival,
+        nextDay,
+        minutes: toMinutes(arrival) - toMinutes(time) + (nextDay ? 1440 : 0),
+        friSunOnly: t.friSunOnly,
+      }];
+    })
+    .sort((a, b) => a.time.localeCompare(b.time));
 }
 
-/** Northbound departures from KL Sentral (towards Ipoh, Butterworth and Padang Besar). */
-export const KL_SENTRAL_NORTHBOUND: EtsDeparture[] = [
-  { time: '07:20', destination: 'Padang Besar', arrival: '12:41', train: 'EP9224', service: 'Platinum' },
-  { time: '08:05', destination: 'Butterworth', arrival: '12:10', train: 'EP9124', service: 'Platinum' },
-  { time: '08:55', destination: 'Ipoh', arrival: '11:29', train: 'EG9044', service: 'Gold' },
-  { time: '09:55', destination: 'Padang Besar', arrival: '15:16', train: 'EP9226', service: 'Platinum' },
-  { time: '11:40', destination: 'Butterworth', arrival: '15:15', train: 'EX9108', service: 'Express' },
-  { time: '12:00', destination: 'Ipoh', arrival: '14:00', train: 'EX9008', service: 'Express' },
-  { time: '12:16', destination: 'Padang Besar', arrival: '17:53', train: 'EG9442', service: 'Gold' },
-  { time: '13:40', destination: 'Butterworth', arrival: '17:45', train: 'EP9130', service: 'Platinum' },
-  { time: '14:10', destination: 'Butterworth', arrival: '18:15', train: 'EP9326', service: 'Platinum' },
-  { time: '15:00', destination: 'Ipoh', arrival: '17:34', train: 'EG9052', service: 'Gold' },
-  { time: '15:40', destination: 'Padang Besar', arrival: '21:01', train: 'EP9428', service: 'Platinum' },
-  { time: '15:55', destination: 'Butterworth', arrival: '20:00', train: 'EP9136', service: 'Platinum' },
-  { time: '18:00', destination: 'Padang Besar', arrival: '22:50', train: 'EX9214', service: 'Express' },
-  { time: '18:22', destination: 'Butterworth', arrival: '22:42', train: 'EG9352', service: 'Gold' },
-  { time: '19:05', destination: 'Ipoh', arrival: '21:39', train: 'EG9056', service: 'Gold' },
-  { time: '20:15', destination: 'Butterworth', arrival: '00:20', nextDay: true, train: 'EP9138', service: 'Platinum' },
-  { time: '22:00', destination: 'Ipoh', arrival: '00:34', nextDay: true, train: 'EG9058', service: 'Gold' },
-  { time: '22:50', destination: 'Padang Besar', arrival: '04:11', nextDay: true, train: 'EP9238', service: 'Platinum' },
-];
+/** The places most people know, north to south. */
+const MAIN_STATIONS = ['Padang Besar', 'Alor Setar', 'Butterworth', 'Ipoh', 'KL Sentral', 'Seremban', 'JB Sentral'];
 
-/** Southbound departures from KL Sentral towards Johor Bahru. */
-export const KL_SENTRAL_SOUTHBOUND: EtsDeparture[] = [
-  { time: '07:55', destination: 'JB Sentral', arrival: '12:15', train: 'EP9523', service: 'Platinum' },
-  { time: '11:10', destination: 'JB Sentral', arrival: '15:20', train: 'EP9323', service: 'Platinum' },
-  { time: '13:45', destination: 'JB Sentral', arrival: '17:55', train: 'EP9425', service: 'Platinum' },
-  { time: '15:15', destination: 'JB Sentral', arrival: '19:35', train: 'EP9531', service: 'Platinum' },
-  { time: '17:35', destination: 'JB Sentral', arrival: '21:55', train: 'EP9533', service: 'Platinum' },
-  { time: '17:50', destination: 'JB Sentral', arrival: '22:30', train: 'EG9449', service: 'Gold' },
-  { time: '20:00', destination: 'JB Sentral', arrival: '00:20', nextDay: true, train: 'EP9535', service: 'Platinum' },
-];
+/** One summary for the chosen destination, or for each main station with a direct train. */
+export function getRouteSummaries(from: string, to?: string): EtsRouteSummary[] {
+  return (to ? [to] : MAIN_STATIONS).flatMap((station) => {
+    const rides = getRides(from, station);
+    if (!rides.length) return [];
+    const minutes = rides.map((r) => r.minutes);
+    return [{
+      to: station,
+      perDay: rides.filter((r) => !r.friSunOnly).length,
+      first: rides[0].time,
+      last: rides[rides.length - 1].time,
+      minMinutes: Math.min(...minutes),
+      maxMinutes: Math.max(...minutes),
+    }];
+  });
+}

@@ -19,7 +19,6 @@ import {
 import AuthHoverCard from './AuthHoverCard.tsx';
 import type { AuthMode } from './AuthHoverCard.tsx';
 import EtsNetworkMap from './EtsNetworkMap.tsx';
-import EtsTimetable from './EtsTimetable.tsx';
 import TrainTimeSelect from './TrainTimeSelect.tsx';
 import { ETS_STATIONS } from '../lib/etsNetwork.ts';
 import { apiFetch } from '../lib/api.ts';
@@ -643,7 +642,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             <nav className="hidden items-center gap-7 lg:flex" aria-label="Sections">
               <a className={navLink} href="#about">{c.nav.about}</a>
               <a className={navLink} href="#network">{c.nav.network}</a>
-              <a className={navLink} href="#timetable">{c.nav.timetable}</a>
+              <a className={navLink} href="#ets-timetable">{c.nav.timetable}</a>
               <a className={navLink} href="#services">{c.nav.services}</a>
               <a className={navLink} href="#classes">{c.nav.classes}</a>
               <a className={navLink} href="#onboard">{c.nav.onboard}</a>
@@ -869,9 +868,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             </div>
 
             <EtsNetworkMap lang={lang} onPlan={selectRoute} />
-            <div className="mt-12 border-t border-[#e2e8f0] pt-8">
-              <EtsTimetable lang={lang} />
-            </div>
           </div>
         </section>
 

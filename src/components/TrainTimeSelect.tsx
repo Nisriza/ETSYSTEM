@@ -3,7 +3,6 @@ import { apiFetch } from '../lib/api.ts';
 
 interface TrainOption {
   value: string;
-  exact: boolean;
   arrival?: string;
   nextDay?: boolean;
   service?: string;
@@ -12,7 +11,6 @@ interface TrainOption {
 
 interface RouteTimes {
   options: TrainOption[];
-  fromTimetable?: boolean;
   needsChange?: boolean;
   nearby: { origin: string; destination: string } | null;
 }
@@ -40,11 +38,8 @@ const COPY = {
     retry: 'Try again',
     arrives: 'arrives',
     nextDay: 'next day',
-    around: 'Around',
     friSun: 'Fri–Sun only',
     timetableNote: 'Departure times from the KTMB timetable (from 1 January 2027).',
-    exactNote: 'Departure times from the KTMB timetable (from 1 June 2026).',
-    hourNote: '"Around" times are the hours when trains usually run. Check the exact minute with KTMB.',
   },
   bm: {
     loading: 'Memuatkan masa tren...',
@@ -54,11 +49,8 @@ const COPY = {
     retry: 'Cuba lagi',
     arrives: 'tiba',
     nextDay: 'hari berikutnya',
-    around: 'Sekitar',
     friSun: 'Jumaat–Ahad sahaja',
     timetableNote: 'Masa bertolak daripada jadual KTMB (mulai 1 Januari 2027).',
-    exactNote: 'Masa bertolak daripada jadual KTMB (mulai 1 Jun 2026).',
-    hourNote: 'Masa "Sekitar" ialah jam tren biasanya beroperasi. Semak minit tepat dengan KTMB.',
   },
 } as const;
 
@@ -134,7 +126,6 @@ export default function TrainTimeSelect({
 
   const options = times?.options ?? [];
   const label = (o: TrainOption) => {
-    if (!o.exact) return `${c.around} ${o.value}`;
     const arrival = o.arrival ? ` → ${c.arrives} ${o.arrival}${o.nextDay ? ` (${c.nextDay})` : ''}` : '';
     return `${o.value}${arrival}${o.service ? ` · ${o.service}` : ''}${o.friSunOnly ? ` · ${c.friSun}` : ''}`;
   };
@@ -156,7 +147,7 @@ export default function TrainTimeSelect({
       </select>
       {!compact && options.length > 0 && (
         <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed" id="train-time-note">
-          {times?.fromTimetable ? c.timetableNote : [options.some((o) => o.exact) && c.exactNote, options.some((o) => !o.exact) && c.hourNote].filter(Boolean).join(' ')}
+          {c.timetableNote}
         </p>
       )}
       {!compact && failed && (

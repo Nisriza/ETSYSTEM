@@ -1,28 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Clock, ExternalLink } from 'lucide-react';
-import {
-  ETS_TIMETABLE_EFFECTIVE,
-  ETS_TIMETABLE_ROWS,
-  KL_SENTRAL_NORTHBOUND,
-  KL_SENTRAL_SOUTHBOUND,
-  type EtsDeparture,
-} from '../lib/etsTimetable.ts';
+import { ETS_TIMETABLE_EFFECTIVE, getRides, getRouteSummaries, type Direction } from '../lib/etsTimetable.ts';
 
 interface EtsTimetableProps {
   lang: 'en' | 'bm';
   /** Denser layout for the signed-in passenger dashboard. */
   compact?: boolean;
+  /** Station chosen on the map. */
+  from: string;
+  /** Destination chosen under the map, if any. */
+  to?: string;
 }
 
 const COPY = {
   en: {
-    title: 'How long is the train ride?',
+    title: (from: string) => `How long is the train ride from ${from}?`,
+    hint: 'Tap another station on the map to change this.',
     hours: 'h',
-    perDay: (n: number) => `${n} trains a day`,
+    perDay: (n: number) => `${n} ${n === 1 ? 'train' : 'trains'} a day`,
     firstLast: (first: string, last: string) => `First ${first} · Last ${last}`,
-    boardTitle: 'Trains from KL Sentral',
+    boardTitle: (from: string, to?: string) => (to ? `Trains from ${from} to ${to}` : `Trains from ${from}`),
+    friSun: 'Fri–Sun only',
     north: 'Going north',
-    south: 'Going to Johor Bahru',
+    south: 'Going south',
     arrives: 'arrives',
     nextDay: 'next day',
     showAll: (n: number) => `Show all ${n} trains`,
@@ -31,13 +31,15 @@ const COPY = {
     cta: 'Check KTMB times',
   },
   bm: {
-    title: 'Berapa lama perjalanan tren?',
+    title: (from: string) => `Berapa lama perjalanan tren dari ${from}?`,
+    hint: 'Tekan stesen lain pada peta untuk menukarnya.',
     hours: 'jam',
     perDay: (n: number) => `${n} tren sehari`,
     firstLast: (first: string, last: string) => `Pertama ${first} · Terakhir ${last}`,
-    boardTitle: 'Tren dari KL Sentral',
+    boardTitle: (from: string, to?: string) => (to ? `Tren dari ${from} ke ${to}` : `Tren dari ${from}`),
+    friSun: 'Jumaat–Ahad sahaja',
     north: 'Ke utara',
-    south: 'Ke Johor Bahru',
+    south: 'Ke selatan',
     arrives: 'tiba',
     nextDay: 'hari esoknya',
     showAll: (n: number) => `Tunjuk semua ${n} tren`,
@@ -49,37 +51,41 @@ const COPY = {
 
 /** 155 -> "2 h 35 min" */
 function rideTime(minutes: number, hours: string): string {
+  if (minutes < 60) return `${minutes} min`;
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} ${hours}${rest ? ` ${rest} min` : ''}`;
 }
 
-const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-
-function departureMinutes(d: EtsDeparture): number {
-  return toMinutes(d.arrival) - toMinutes(d.time) + (d.nextDay ? 1440 : 0);
-}
-
-export default function EtsTimetable({ lang, compact = false }: EtsTimetableProps) {
+export default function EtsTimetable({ lang, compact = false, from, to }: EtsTimetableProps) {
   const c = COPY[lang];
-  const [direction, setDirection] = useState<'north' | 'south'>('north');
+  const [chosenDirection, setDirection] = useState<Direction>('north');
   const [expanded, setExpanded] = useState(false);
 
-  const departures = direction === 'north' ? KL_SENTRAL_NORTHBOUND : KL_SENTRAL_SOUTHBOUND;
+  const rides = useMemo(() => getRides(from, to), [from, to]);
+  const summaries = useMemo(() => getRouteSummaries(from, to), [from, to]);
+  useEffect(() => setExpanded(false), [from, to]);
+
+  // Stations at the end of the line have trains one way only.
+  const directions = (['north', 'south'] as const).filter((d) => rides.some((r) => r.direction === d));
+  const direction = directions.includes(chosenDirection) ? chosenDirection : directions[0];
+  const departures = rides.filter((r) => r.direction === direction);
   const visible = expanded ? departures : departures.slice(0, 6);
 
   return (
-    <div id="ets-timetable" className={compact ? 'mt-5' : 'mt-10'}>
-      <h2 className="font-display text-xl font-extrabold tracking-tight text-brand-950 md:text-2xl">{c.title}</h2>
+    <div id="ets-timetable" className={`scroll-mt-28 ${compact ? 'mt-5' : 'mt-10'}`}>
+      <h2 className="font-display text-xl font-extrabold tracking-tight text-brand-950 md:text-2xl">{c.title(from)}</h2>
+      <p className="mt-1 text-[12.5px] text-[#5b6b7f]">{c.hint}</p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {ETS_TIMETABLE_ROWS.map((row) => (
-          <div key={`${row.from}-${row.to}`} className="rounded-md border border-[#dbe4ee] bg-white p-4">
-            <p className="text-[13px] font-bold text-[#334155]">{row.from} → {row.to}</p>
+        {summaries.map((row) => (
+          <div key={row.to} className="rounded-md border border-[#dbe4ee] bg-white p-4">
+            <p className="text-[13px] font-bold text-[#334155]">{from} → {row.to}</p>
             <p className="mt-1.5 flex items-start gap-2 font-display text-lg font-extrabold leading-snug text-brand-800">
               <Clock className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
-              {rideTime(row.minMinutes, c.hours)} – {rideTime(row.maxMinutes, c.hours)}
+              {rideTime(row.minMinutes, c.hours)}
+              {row.maxMinutes > row.minMinutes && ` – ${rideTime(row.maxMinutes, c.hours)}`}
             </p>
-            <p className="mt-1.5 text-[12px] text-[#5b6b7f]">{c.perDay(row.departures)}</p>
+            <p className="mt-1.5 text-[12px] text-[#5b6b7f]">{row.perDay ? c.perDay(row.perDay) : c.friSun}</p>
             <p className="text-[12px] text-[#5b6b7f]">{c.firstLast(row.first, row.last)}</p>
           </div>
         ))}
@@ -87,9 +93,9 @@ export default function EtsTimetable({ lang, compact = false }: EtsTimetableProp
 
       <div className="mt-4 rounded-md border border-[#dbe4ee] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-extrabold text-brand-950">{c.boardTitle}</h3>
+          <h3 className="font-display text-sm font-extrabold text-brand-950">{c.boardTitle(from, to)}</h3>
           <div className="flex flex-wrap gap-1.5">
-            {(['north', 'south'] as const).map((value) => (
+            {directions.length > 1 && directions.map((value) => (
               <button
                 key={value}
                 type="button"
@@ -118,10 +124,10 @@ export default function EtsTimetable({ lang, compact = false }: EtsTimetableProp
               <div className="min-w-0 flex-1">
                 <p className="text-[12.5px] font-bold text-[#1e293b]">{d.destination}</p>
                 <p className="text-[11.5px] text-[#5b6b7f]">
-                  {c.arrives} {d.arrival}{d.nextDay ? ` (${c.nextDay})` : ''}
+                  {c.arrives} {d.arrival}{d.nextDay ? ` (${c.nextDay})` : ''}{d.friSunOnly ? ` · ${c.friSun}` : ''}
                 </p>
               </div>
-              <span className="shrink-0 text-[12px] font-bold text-brand-700">{rideTime(departureMinutes(d), c.hours)}</span>
+              <span className="shrink-0 text-[12px] font-bold text-brand-700">{rideTime(d.minutes, c.hours)}</span>
             </div>
           ))}
         </div>

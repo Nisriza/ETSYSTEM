@@ -36,7 +36,6 @@ const COPY = {
     fewest: 'Fewest people',
     at: (time: string, n: string) => `around ${time} (about ${n})`,
     week: (busy: string, quiet: string) => `Busiest day: ${busy}. Quietest day: ${quiet}.`,
-    tip: (time: string) => `Tip: book early if you want to travel around ${time}.`,
   },
   bm: {
     title: 'Laluan popular',
@@ -47,7 +46,6 @@ const COPY = {
     fewest: 'Paling kurang',
     at: (time: string, n: string) => `sekitar ${time} (kira-kira ${n} orang)`,
     week: (busy: string, quiet: string) => `Hari paling sibuk: ${busy}. Hari paling lengang: ${quiet}.`,
-    tip: (time: string) => `Tip: tempah awal jika mahu bertolak sekitar ${time}.`,
   },
 } as const;
 
@@ -80,7 +78,6 @@ export default function PopularRoutes({ lang }: { lang: 'en' | 'bm' }) {
                 <p><span className="font-bold text-emerald-700">{c.fewest}:</span> {c.at(hourLabel(r.fewestHour, lang), roughly(r.fewestPassengers))}</p>
               )}
               <p>{c.week(c.days[r.busyDay], c.days[r.quietDay])}</p>
-              <p className="mt-1.5 font-semibold text-slate-700">{c.tip(busiest)}</p>
             </li>
           );
         })}

@@ -104,8 +104,6 @@ export interface Recommendation {
   /** null when there is no prediction for the route. */
   demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
   predictedRidership?: number | null;
-  recommendation: string;
-  recommendedDate?: string | null;
 }
 
 export interface OperatorRecord {

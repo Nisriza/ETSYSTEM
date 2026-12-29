@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, MapPin, Train } from 'lucide-react';
 import { ALL_ETS_STATIONS, ETS_STATIONS, type EtsStation } from '../lib/etsNetwork.ts';
+import EtsTimetable from './EtsTimetable.tsx';
 import { ETS_CONNECTIONS } from '../lib/etsConnections.ts';
 
 interface EtsNetworkMapProps {
@@ -484,6 +485,10 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
             {selected.hub ? c.hubNote : c.sharedNote}
           </p>
         )}
+      </div>
+
+      <div className="mt-8 border-t border-[#e2e8f0] pt-2">
+        <EtsTimetable lang={lang} compact={compact} from={selected.name} to={destination || undefined} />
       </div>
     </div>
   );

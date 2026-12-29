@@ -20,29 +20,29 @@ import { toDatasetStation } from './src/lib/stationNames.ts';
 
 function normalizeDate(dateStr: string): string {
   const s = dateStr.trim().replace(/^"|"$/g, '');
-  // Already DD/MM/YYYY â†’ strip day leading zero
+  // Already DD/MM/YYYY → strip day leading zero
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
     const [d, m, y] = s.split('/');
     if (parseInt(d) >= 1 && parseInt(d) <= 31 && parseInt(m) >= 1 && parseInt(m) <= 12) return `${parseInt(d)}/${m}/${y}`;
   }
-  // Already DD-MM-YYYY â†’ convert to D/MM/YYYY
+  // Already DD-MM-YYYY → convert to D/MM/YYYY
   if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
     const [d, m, y] = s.split('-');
     if (parseInt(d) >= 1 && parseInt(d) <= 31 && parseInt(m) >= 1 && parseInt(m) <= 12) return `${parseInt(d)}/${m}/${y}`;
   }
-  // YYYY-MM-DD (e.g. from <input type="date">) â†’ D/MM/YYYY
+  // YYYY-MM-DD (e.g. from <input type="date">) → D/MM/YYYY
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoMatch) {
     const [_, y, m, d] = isoMatch;
     return `${parseInt(d)}/${m}/${y}`;
   }
-  // D-M-YYYY â†’ D/MM/YYYY
+  // D-M-YYYY → D/MM/YYYY
   const dashMatch = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
   if (dashMatch) {
     const [_, d, m, y] = dashMatch;
     return `${parseInt(d)}/${m.padStart(2, '0')}/${y}`;
   }
-  // M/D/YYYY or D/M/YYYY â†’ D/MM/YYYY
+  // M/D/YYYY or D/M/YYYY → D/MM/YYYY
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
     const [_, a, b, y] = slashMatch;
@@ -1512,7 +1512,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     let origin = 'Butterworth';
     let destination = 'KL Sentral';
 
-    // Guests have no saved trips â€” use the default popular route
+    // Guests have no saved trips — use the default popular route
     if (req.user.role !== 'guest') {
       const savedRoutes = await db.all(
         'SELECT origin, destination, COUNT(*) as qty FROM SavedTrips WHERE user_id = ? GROUP BY origin, destination ORDER BY qty DESC LIMIT 1',
@@ -1533,51 +1533,16 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     for (const h of holidays) {
       const holidayIsoDate = toIsoHolidayDate(h.date);
       const pred = await predictRidership(origin, destination, holidayIsoDate, adviceTime);
-      const predLevel = pred.demandLevel;
-      const predRidership = pred.predictedRidership;
-
-      let recommendationText = '';
-      let alternativeDate = '';
-
-      if (predLevel === 'High' || predLevel === 'Very High') {
-        // Try to find the nearest lower demand date before the holiday
-        const holidayDate = new Date(holidayIsoDate);
-        
-        // Loop backwards up to 5 days to find a Low or Medium date
-        for (let i = 1; i <= 5; i++) {
-          const testDate = new Date(holidayDate);
-          testDate.setDate(holidayDate.getDate() - i);
-          const testDateStr = testDate.toISOString().split('T')[0];
-          
-          const testPred = await predictRidership(origin, destination, testDateStr, adviceTime);
-          const testLevel = testPred.demandLevel;
-          if (testLevel === 'Low' || testLevel === 'Medium') {
-            alternativeDate = testDateStr;
-            break;
-          }
-        }
-        
-        recommendationText = `High demand expected on holiday date (${h.name}). Consider booking earlier â€” recommended booking date: ${alternativeDate || 'a weekday prior'}.`;
-      } else {
-        recommendationText = pred.supported
-          ? `Demand remains manageable for Holiday (${h.name}). You may proceed to book directly.`
-          : pred.reason === 'no_data'
-            ? "We can't estimate the crowd for this route yet. Please check the KTMB timetable."
-            : 'The prediction service is not available right now. Please try again later.';
-      }
-
       recommendations.push({
         holidayId: h.id,
         holidayName: h.name,
         holidayDate: holidayIsoDate,
         origin,
         destination,
-        predictedRidership: predRidership,
-        demandLevel: predLevel,
+        predictedRidership: pred.predictedRidership,
+        demandLevel: pred.demandLevel,
         isModelPrediction: pred.supported,
         predictionSource: pred.supported ? 'model' : pred.reason,
-        recommendation: recommendationText,
-        recommendedDate: alternativeDate || null
       });
     }
 
@@ -1605,14 +1570,14 @@ app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
     // If empty historical base, fallback to seed-based analytical simulations
     const hasData = histData.length > 0;
     const routesData = hasData ? histData.map(r => ({
-      name: `${r.origin} â†’ ${r.destination}`,
+      name: `${r.origin} → ${r.destination}`,
       ridership: r.total_ridership
     })) : [
-      { name: 'Butterworth â†’ KL Sentral', ridership: 12400 + Math.floor(Math.random() * 3200) },
-      { name: 'Ipoh â†’ KL Sentral', ridership: 8500 + Math.floor(Math.random() * 2100) },
-      { name: 'Padang Besar â†’ KL Sentral', ridership: 6800 + Math.floor(Math.random() * 1800) },
-      { name: 'KL Sentral â†’ Butterworth', ridership: 11200 + Math.floor(Math.random() * 2900) },
-      { name: 'Gemas â†’ KL Sentral', ridership: 4100 + Math.floor(Math.random() * 1200) }
+      { name: 'Butterworth → KL Sentral', ridership: 12400 + Math.floor(Math.random() * 3200) },
+      { name: 'Ipoh → KL Sentral', ridership: 8500 + Math.floor(Math.random() * 2100) },
+      { name: 'Padang Besar → KL Sentral', ridership: 6800 + Math.floor(Math.random() * 1800) },
+      { name: 'KL Sentral → Butterworth', ridership: 11200 + Math.floor(Math.random() * 2900) },
+      { name: 'Gemas → KL Sentral', ridership: 4100 + Math.floor(Math.random() * 1200) }
     ];
 
     // Peak demand hours analytics
@@ -1851,7 +1816,7 @@ app.get('/api/admin/system-usage', authenticateToken, async (req: any, res) => {
         LIMIT 10
       `);
     } catch (_) {
-      // Ridership table may not exist yet â€” use defaults
+      // Ridership table may not exist yet — use defaults
     }
 
     res.json({
@@ -2194,7 +2159,7 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 });
 
 // ==========================================
-// ML ADMIN ACTIONS â€” local filesystem only
+// ML ADMIN ACTIONS — local filesystem only
 // ------------------------------------------
 // Vercel functions have a read-only filesystem (only /tmp is writable), so
 // uploads, retraining and model downloads are disabled there with an
@@ -2534,7 +2499,7 @@ app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, re
 // 10. VITE DEVELOPMENT MIDDLEWARE & STATIC SERVING
 // ==========================================
 
-// TRANSLATION PROXY â€” uses LibreTranslate free API to auto-translate missing strings
+// TRANSLATION PROXY — uses LibreTranslate free API to auto-translate missing strings
 app.post('/api/translate', async (req, res) => {
   try {
     const { q, source = 'en', target = 'ms' } = req.body;
@@ -2551,12 +2516,12 @@ app.post('/api/translate', async (req, res) => {
     const data = await response.json();
     res.json({ translatedText: data.translatedText || q });
   } catch {
-    // Network error or API down â€” return original text
+    // Network error or API down — return original text
     res.json({ translatedText: req.body.q || '' });
   }
 });
 
-// BATCH TRANSLATE â€” translates multiple strings at once
+// BATCH TRANSLATE — translates multiple strings at once
 app.post('/api/translate/batch', async (req, res) => {
   try {
     const { texts, source = 'en', target = 'ms' } = req.body;

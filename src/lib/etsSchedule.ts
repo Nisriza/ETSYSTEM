@@ -4,9 +4,10 @@
  * https://www.ktmb.com.my/train-timetable/
  *
  * Each table reads like the PDF: one column per train, one row per station,
- * '-' where the train does not stop. Server-side only (see trainTimes.ts).
+ * '-' where the train does not stop.
  */
 interface ScheduleTable {
+  direction: 'north' | 'south';
   trains: string;
   stops: [station: string, times: string][];
 }
@@ -21,6 +22,7 @@ const MARCH_2027 = Date.parse('2027-03-01T00:00:00+08:00');
 const TABLES: ScheduleTable[] = [
   // Northbound: JB Sentral - Kuala Lumpur
   {
+    direction: 'north',
     trains: 'EG9550 EP9522 EP9524 EP9526 EP9528 EP9574 EP9530 EG9562 EP9534',
     stops: [
       ['JB Sentral', '05:30 07:10 08:25 09:55 11:40 13:10 13:45 16:20 17:20'],
@@ -47,6 +49,7 @@ const TABLES: ScheduleTable[] = [
   },
   // Northbound: Kuala Lumpur - Ipoh, Butterworth and Padang Besar
   {
+    direction: 'north',
     trains: 'EP9120 EP9222 EG9042 EP9124 EG9074 EP9226 EP9028 EP9132 EG9148 EG9256 EG9050 EP9136 EG9078 EP9232 EP9276 EP9034 EP9234 EP9138 EG9058 EP9238',
     stops: [
       ['Subang Jaya', '06:25 - - - - - - - - - - - - - - - - - - -'],
@@ -82,6 +85,7 @@ const TABLES: ScheduleTable[] = [
   },
   // Southbound: Padang Besar, Butterworth and Ipoh - Kuala Lumpur
   {
+    direction: 'south',
     trains: 'EG9041 EP9121 EP9123 EG9073 EP9025 EP9221 EG9145 EG9251 EG9049 EP9225 EG9077 EP9127 EP9275 EP9031 EP9227 EP9133 EP9231 EG9055 EP9135 EP9235',
     stops: [
       ['Padang Besar', '- - - - - 07:00 - 08:20 - 10:30 - - 12:00 - 13:30 - 15:25 - - 17:30'],
@@ -117,6 +121,7 @@ const TABLES: ScheduleTable[] = [
   },
   // Southbound: Kuala Lumpur - JB Sentral
   {
+    direction: 'south',
     trains: 'EP9523 EG9555 EG9557 EP9529 EP9531 EP9533 EP9535 EP9577 EP9537',
     stops: [
       ['Subang Jaya', '- 08:55 - - - - - - -'],
@@ -145,6 +150,7 @@ const TABLES: ScheduleTable[] = [
 
 export interface ScheduledTrain {
   train: string;
+  direction: 'north' | 'south';
   service: 'Platinum' | 'Gold';
   friSunOnly: boolean;
   /** Stops in travel order. */
@@ -162,6 +168,7 @@ export function getScheduledTrains(now = Date.now()): ScheduledTrain[] {
     const rows = table.stops.map(([station, times]) => ({ station, times: times.split(' ') }));
     return table.trains.split(' ').map((train, column) => ({
       train,
+      direction: table.direction,
       service: train.startsWith('EP') ? ('Platinum' as const) : ('Gold' as const),
       friSunOnly: FRI_SUN_ONLY.has(train),
       stops: rows

@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { User, Station, SavedTrip, Feedback, Holiday, Recommendation } from '../types.ts';
 import { t } from '../lib/i18n.tsx';
 import {
-  Train, Search, Calendar, Clock, Bookmark, MessageSquare, MapPin, 
+  Train, Search, Calendar, Clock, Bookmark, MessageSquare, 
    Trash2, Edit, CheckCircle2, AlertTriangle, AlertCircle, Sparkles, Star,
-  ArrowRight, User as UserIcon, LogOut, ChevronRight, BookmarkPlus, HelpCircle
+  User as UserIcon, LogOut, ChevronRight, BookmarkPlus, HelpCircle
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import TrainTimeSelect, { NoPredictionNotice } from './TrainTimeSelect.tsx';
@@ -12,8 +12,8 @@ import PopularRoutes from './PopularRoutes.tsx';
 import DemandInsight from './DemandInsight.tsx';
 import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
+import HolidayCountdown from './HolidayCountdown.tsx';
 import EtsNetworkMap from './EtsNetworkMap.tsx';
-import EtsTimetable from './EtsTimetable.tsx';
 
 interface PassengerViewProps {
   user: User;
@@ -857,9 +857,6 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
               </div>
             </div>
             <EtsNetworkMap lang="en" compact />
-            <div className="mt-6 border-t border-slate-100 pt-5">
-              <EtsTimetable lang="en" compact />
-            </div>
           </div>
           </>
         )}
@@ -1312,9 +1309,6 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4" id="recs-list">
                 {recommendations.map((rec) => {
                   const isHigh = rec.demandLevel === 'High' || rec.demandLevel === 'Very High';
-                  const daysRemaining = Math.ceil(
-                    (new Date(rec.holidayDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
-                  );
                   const levelBar =
                     rec.demandLevel === 'Low' ? 'w-1/4 bg-emerald-400' :
                     rec.demandLevel === 'Medium' ? 'w-2/4 bg-amber-400' :
@@ -1327,18 +1321,6 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                         isHigh ? 'border-orange-200 bg-gradient-to-br from-orange-50/60 to-white' : 'border-slate-150 bg-white'
                       }`}
                     >
-                      {/* Countdown badge */}
-                      <div className="absolute top-3 right-3">
-                        <div className={`text-center px-2 py-1 rounded-lg ${daysRemaining <= 7 ? 'bg-red-50 border border-red-200' : daysRemaining <= 30 ? 'bg-amber-50 border border-amber-200' : 'bg-slate-50 border border-slate-200'}`}>
-                          <span className={`text-xs font-bold block leading-none ${daysRemaining <= 7 ? 'text-red-600' : daysRemaining <= 30 ? 'text-amber-600' : 'text-slate-500'}`}>
-                            {daysRemaining > 0 ? `${daysRemaining}d` : 'Today!'}
-                          </span>
-                          <span className={`text-[8px] font-semibold ${daysRemaining <= 7 ? 'text-red-400' : daysRemaining <= 30 ? 'text-amber-400' : 'text-slate-400'}`}>
-                            {'left'}
-                          </span>
-                        </div>
-                      </div>
-
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <span className="text-[10px] bg-indigo-50 text-indigo-600 font-bold px-2 py-0.5 rounded-full">{'Malaysia Public Event'}</span>
@@ -1349,6 +1331,8 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                         </div>
                       </div>
 
+                      <HolidayCountdown date={rec.holidayDate} lang="en" />
+
                       {/* Demand level bar */}
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
@@ -1358,12 +1342,6 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full transition-all ${levelBar}`} />
                         </div>
-                      </div>
-
-                      {/* Route */}
-                      <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-500 font-medium">
-                        <MapPin className="h-3 w-3 text-slate-400" />
-                        {rec.origin} <ArrowRight className="h-3 w-3 text-slate-300" /> {rec.destination}
                       </div>
 
                       {/* Recommendation */}
@@ -1377,13 +1355,9 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                             <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                           )}
                           <div>
-                            <p className="text-slate-700 font-medium">{rec.recommendation}</p>
-                            {rec.recommendedDate && (
-                              <div className="mt-1.5 inline-flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-amber-200/60">
-                                <Sparkles className="h-3 w-3 text-amber-500" />
-                                <span className="text-[10px] font-bold text-amber-700">{'Best to book around: '}{rec.recommendedDate}</span>
-                              </div>
-                            )}
+                            <p className="text-slate-700 font-medium">
+                              {isHigh ? 'High demand. Consider booking earlier.' : rec.demandLevel ? 'Normal demand. You can book as usual.' : 'No forecast for this date yet.'}
+                            </p>
                           </div>
                         </div>
                       </div>
@@ -1392,7 +1366,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                         <button
                           id={`rec-btn-book-${rec.holidayId}`}
                           onClick={() => {
-                            window.open(`https://online.ktmb.com.my/?from=${encodeURIComponent(rec.origin)}&to=${encodeURIComponent(rec.destination)}&date=${rec.holidayDate}`, '_blank');
+                            window.open('https://online.ktmb.com.my/', '_blank');
                           }}
                           className="flex-1 bg-slate-900 text-white px-3 py-2 rounded-lg text-[11px] font-extrabold hover:bg-slate-800 cursor-pointer transition"
                         >

@@ -2,18 +2,16 @@
  * Server-side helper: which trains can a passenger actually pick on a route,
  * and which routes are the most travelled.
  *
- * Three sources are combined:
- *  1. KTMB timetable (etsTimetable.ts): exact minutes, KL Sentral departures only.
- *  2. src/data/routeFacts.json: built by ml/build_route_facts.py from recent
- *     historical data. Hour only, because the dataset has no minutes.
- *  3. Full KTMB timetable (etsSchedule.ts): used when a route has no records.
+ * Two sources are combined:
+ *  1. Full KTMB timetable (etsSchedule.ts): which trains run, with exact minutes.
+ *  2. src/data/routeFacts.json: how many people travelled, built by
+ *     ml/build_route_facts.py from recent historical data.
  */
 import fs from 'fs';
 import path from 'path';
 import bundledFacts from '../data/routeFacts.json';
 import { ALL_ETS_STATIONS, ETS_STATIONS } from './etsNetwork.ts';
 import { getScheduledTrains } from './etsSchedule.ts';
-import { KL_SENTRAL_NORTHBOUND, KL_SENTRAL_SOUTHBOUND, type EtsDeparture } from './etsTimetable.ts';
 import { toDatasetStation } from './stationNames.ts';
 
 interface RouteFact {
@@ -35,8 +33,6 @@ interface RouteFacts {
 export interface TrainOption {
   /** HH:MM sent to the prediction API. */
   value: string;
-  /** True: real KTMB departure minute. False: only the hour is known. */
-  exact: boolean;
   arrival?: string;
   nextDay?: boolean;
   service?: string;
@@ -65,39 +61,6 @@ function findFact(origin: string, destination: string): RouteFact | undefined {
 }
 
 const ORDER = new Map(ETS_STATIONS.map((s) => [toDatasetStation(s.name), s.order]));
-const KL_SENTRAL_ORDER = ORDER.get('KL Sentral')!;
-const BUTTERWORTH_ORDER = ORDER.get('Butterworth')!;
-const SEGAMAT_ORDER = ORDER.get('Segamat')!;
-const IPOH_ORDER = ORDER.get('Ipoh')!;
-
-/** KL Sentral trains that run at least as far as this destination. */
-function timetableTrains(destination: string): EtsDeparture[] {
-  const order = ORDER.get(toDatasetStation(destination));
-  if (!order || order === KL_SENTRAL_ORDER) return [];
-  if (order > KL_SENTRAL_ORDER) {
-    // Our southbound list has only the JB Sentral trains. Other trains also run
-    // as far as Segamat, so up to there the exact minute cannot be known.
-    return order > SEGAMAT_ORDER ? KL_SENTRAL_SOUTHBOUND : [];
-  }
-  if (order >= IPOH_ORDER) return KL_SENTRAL_NORTHBOUND;
-  // Butterworth is on its own branch: Padang Besar trains do not call there.
-  if (order === BUTTERWORTH_ORDER) return KL_SENTRAL_NORTHBOUND.filter((t) => t.destination === 'Butterworth');
-  if (order < BUTTERWORTH_ORDER) return KL_SENTRAL_NORTHBOUND.filter((t) => t.destination === 'Padang Besar');
-  return KL_SENTRAL_NORTHBOUND.filter((t) => t.destination !== 'Ipoh');
-}
-
-function toOption(train: EtsDeparture, destination: string): TrainOption {
-  const isFinalStop = train.destination === destination;
-  return {
-    value: train.time,
-    exact: true,
-    service: train.service,
-    ...(isFinalStop ? { arrival: train.arrival, nextDay: train.nextDay } : {}),
-  };
-}
-
-const hourOf = (time: string) => parseInt(time.slice(0, 2), 10);
-
 /** Every direct train on this route in the KTMB timetable, earliest first. */
 export function getScheduledOptions(origin: string, destination: string): TrainOption[] {
   const from = toDatasetStation(origin);
@@ -110,7 +73,6 @@ export function getScheduledOptions(origin: string, destination: string): TrainO
     const arrival = t.stops[end].time;
     return [{
       value,
-      exact: true,
       arrival,
       nextDay: arrival < value,
       service: t.service,
@@ -121,24 +83,6 @@ export function getScheduledOptions(origin: string, destination: string): TrainO
 }
 
 const ETS_NAMES = new Set(ALL_ETS_STATIONS.map((s) => toDatasetStation(s.name)));
-
-export function getTrainOptions(origin: string, destination: string): TrainOption[] {
-  const fact = findFact(origin, destination);
-  if (!fact) return [];
-  const trains = toDatasetStation(origin) === 'KL Sentral' ? timetableTrains(destination) : [];
-
-  // Every listed train calls at these stations, so the timetable is complete.
-  if (trains.length && ['Ipoh', 'Butterworth', 'Padang Besar', 'JB Sentral'].includes(destination)) {
-    return trains.map((t) => toOption(t, destination));
-  }
-
-  return fact.hours.map(([hour]) => {
-    const sameHour = trains.filter((t) => hourOf(t.time) === hour);
-    // With two trains in the hour we cannot tell which one stops here.
-    if (sameHour.length === 1) return toOption(sameHour[0], destination);
-    return { value: `${String(hour).padStart(2, '0')}:00`, exact: false };
-  });
-}
 
 /** Stations with no records that sit next to one that has them. */
 const NEAREST_WITH_DATA: Record<string, string> = { Kamunting: 'Taiping', Nilai: 'Seremban' };
@@ -154,24 +98,20 @@ function nearbyRoute(origin: string, destination: string): { origin: string; des
   };
   for (const from of candidates(origin)) {
     for (const to of candidates(destination)) {
-      if (from !== to && findFact(from, to)) return { origin: from, destination: to };
+      if (from !== to && findFact(from, to) && getScheduledOptions(from, to).length) return { origin: from, destination: to };
     }
   }
   return null;
 }
 
 export function getRouteTimes(origin: string, destination: string) {
-  const recorded = getTrainOptions(origin, destination);
-  // No records for this route: show the trains KTMB has scheduled instead.
-  const options = recorded.length ? recorded : getScheduledOptions(origin, destination);
+  const options = getScheduledOptions(origin, destination);
   const bothEts = [origin, destination].every((name) => ETS_NAMES.has(toDatasetStation(name)));
   const { from, to } = getFacts();
   return {
     origin,
     destination,
     options,
-    /** True: the times come from the full KTMB timetable, not from records. */
-    fromTimetable: !recorded.length && options.length > 0,
     /** True: both are ETS stations but no single train links them. */
     needsChange: !options.length && bothEts,
     dataFrom: from,
@@ -180,23 +120,39 @@ export function getRouteTimes(origin: string, destination: string) {
   };
 }
 
-/** Busiest normal train hour as HH:00, used for the holiday advice. */
+/** Past [hour, passengers] pairs, only for hours that still have a train. */
+function hoursWithTrains(origin: string, destination: string, fact: RouteFact): number[][] {
+  const running = new Set(getScheduledOptions(origin, destination).map((o) => parseInt(o.value, 10)));
+  return fact.hours.filter(([hour]) => running.has(hour));
+}
+
+const mostPeople = (hours: number[][]) => hours.reduce((a, b) => (b[1] > a[1] ? b : a));
+const fewestPeople = (hours: number[][]) => hours.reduce((a, b) => (b[1] < a[1] ? b : a));
+
+/** The hour with the most passengers on this route, among hours with a train. */
 export function getBusiestTime(origin: string, destination: string): string | null {
   const fact = findFact(origin, destination);
   if (!fact) return null;
-  const [hour] = fact.hours.reduce((a, b) => (b[1] > a[1] ? b : a));
-  return `${String(hour).padStart(2, '0')}:00`;
+  const hours = hoursWithTrains(origin, destination, fact);
+  // The timetable changed: no train runs in any recorded hour.
+  if (!hours.length) return getScheduledOptions(origin, destination)[0]?.value ?? null;
+  return `${String(mostPeople(hours)[0]).padStart(2, '0')}:00`;
 }
 
 /** Routes with the most passengers, described with everyday facts. */
 export function getPopularRoutes(limit = 5) {
   return Object.entries(getFacts().routes)
-    .sort((a, b) => b[1].perDay - a[1].perDay)
-    .slice(0, limit)
     .map(([key, fact]) => {
       const [origin, destination] = key.split('|');
-      const busiest = fact.hours.reduce((a, b) => (b[1] > a[1] ? b : a));
-      const fewest = fact.hours.reduce((a, b) => (b[1] < a[1] ? b : a));
+      return { origin, destination, fact };
+    })
+    .sort((a, b) => b.fact.perDay - a.fact.perDay)
+    .map((r) => ({ ...r, hours: hoursWithTrains(r.origin, r.destination, r.fact) }))
+    .filter((r) => r.hours.length > 0)
+    .slice(0, limit)
+    .map(({ origin, destination, fact, hours }) => {
+      const busiest = mostPeople(hours);
+      const fewest = fewestPeople(hours);
       return {
         origin,
         destination,
