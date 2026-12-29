@@ -277,7 +277,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
     const destName = stations.find(s => s.id === parseInt(destId))?.name || '';
 
     try {
-      const res = await apiFetch('/api/predict', {
+      const res = await apiFetch('/api/prediction', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

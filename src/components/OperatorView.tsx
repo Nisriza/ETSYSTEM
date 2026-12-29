@@ -180,7 +180,7 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
     const originName = stations.find(s => s.id === parseInt(originId))?.name || '';
     const destName = stations.find(s => s.id === parseInt(destId))?.name || '';
     try {
-      const res = await apiFetch('/api/predict', {
+      const res = await apiFetch('/api/prediction', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ origin: originName, destination: destName, date: travelDate, time: travelTime + ":00" })

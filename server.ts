@@ -907,7 +907,9 @@ app.get('/api/routes/from/:stationId', async (req, res) => {
 // 3. ML PREDICTIONS ENGINE
 // ==========================================
 
-app.post('/api/predict', authenticateToken, async (req: any, res) => {
+// Not /api/predict: on Vercel that address is the Python model itself, so calls
+// to it would skip the saved predictions and the search history below.
+app.post('/api/prediction', authenticateToken, async (req: any, res) => {
   try {
     const { origin, destination, date, time } = req.body;
 
