@@ -149,12 +149,11 @@ const COPY = {
       err: 'Choose a departure and destination station.',
       same: 'The departure and destination cannot be the same station.',
       guestError: 'Could not start a guest session. Please try again.',
-      stationsNote: 'Stations load from the system’s own database.',
     },
     network: {
       eyebrow: 'The corridor',
-      title: 'One corridor, nine states and territories, forty-six ETS stops',
-      body: 'ETS runs on the electrified west-coast line from Padang Besar at the Thai border, through Butterworth, Ipoh and Kuala Lumpur, to JB Sentral. Tap a station to see how many stations it connects to, and which ones you can reach without changing trains. Five smaller Perak stops — Batu Gajah, Kampar, Tapah Road, Sungkai and Slim River — are served by ETS only.',
+      title: 'ETS stations from Padang Besar to JB Sentral',
+      body: 'Tap a station to see where you can go without changing trains.',
       footnote:
         'Stations and direct connections follow KTMB’s ETS timetable effective 1 January 2027. The map is schematic, not to scale.',
     },
@@ -207,7 +206,7 @@ const COPY = {
           points: ['Selected long-distance trips', 'Fewer stops than Gold', 'Reserved seating'],
         },
       ],
-      note: 'This is a summary for context only. Schedules and fares are set by KTMB — check ktmb.com.my before travelling.',
+      note: 'Schedules and fares are set by KTMB — check ktmb.com.my before travelling.',
     },
     onboard: {
       eyebrow: 'On board',
@@ -339,12 +338,11 @@ const COPY = {
       err: 'Pilih stesen berlepas dan destinasi.',
       same: 'Stesen asal dan destinasi tidak boleh sama.',
       guestError: 'Tidak dapat memulakan sesi tetamu. Sila cuba lagi.',
-      stationsNote: 'Senarai stesen dimuatkan daripada pangkalan data sistem.',
     },
     network: {
       eyebrow: 'Koridor',
-      title: 'Satu koridor, sembilan negeri dan wilayah, empat puluh enam perhentian ETS',
-      body: 'ETS beroperasi di landasan elektrik pantai barat dari Padang Besar di sempadan Thailand, melalui Butterworth, Ipoh dan Kuala Lumpur, hingga JB Sentral. Tekan stesen untuk melihat ia bersambung dengan berapa stesen, dan stesen mana yang boleh dituju tanpa bertukar tren. Lima perhentian kecil di Perak — Batu Gajah, Kampar, Tapah Road, Sungkai dan Slim River — hanya dilayani ETS.',
+      title: 'Stesen ETS dari Padang Besar ke JB Sentral',
+      body: 'Tekan stesen untuk melihat destinasi yang boleh dituju tanpa bertukar tren.',
       footnote:
         'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Januari 2027. Peta ini skematik, bukan mengikut skala.',
     },
@@ -397,7 +395,7 @@ const COPY = {
           points: ['Perjalanan jarak jauh terpilih', 'Lebih sedikit perhentian daripada Gold', 'Tempat duduk ditempah'],
         },
       ],
-      note: 'Ringkasan ini untuk konteks sahaja. Jadual dan tambang ditetapkan oleh KTMB — semak ktmb.com.my sebelum berlepas.',
+      note: 'Jadual dan tambang ditetapkan oleh KTMB — semak ktmb.com.my sebelum berlepas.',
     },
     onboard: {
       eyebrow: 'Di dalam tren',
@@ -765,7 +763,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
                 <span className="h-px w-5 bg-gold-400" aria-hidden="true" />
                 {c.planner.eyebrow}
               </p>
-              <p className="text-[10.5px] font-medium text-[#7c8b9d]">{c.planner.stationsNote}</p>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[1.1fr_1.1fr_0.9fr_0.8fr_auto] md:items-end">
               <label className="block">
