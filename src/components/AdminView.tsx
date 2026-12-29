@@ -1,3 +1,4 @@
+import PublishModelButton from './PublishModelButton.tsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -1738,7 +1739,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="model-info-intro">
               <h3 className="font-display font-extrabold text-slate-800 text-lg">{'ML Model'}</h3>
               <p className="text-xs text-slate-500 mt-1">
-                {'Trains a Random Forest model on Ridership table data using an 80:20 split. Retrain after adding new data to improve accuracy.'}
+                {'Trains a Random Forest model on past ETS ridership data from data.gov.my using an 80:20 split. Retrain after adding new data to improve accuracy.'}
               </p>
             </div>
 
@@ -1872,7 +1873,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Random Forest Trainer'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Trains the model again on all data together, old and newly uploaded. This also updates train times and popular routes on this computer. To update the live website, commit and push the new files.'}
+                {'Trains the model again on all data together, old and newly uploaded. This also updates train times and popular routes on this computer.'}
               </p>
 
               {!datasetExists && !trainingModel && (
@@ -1897,6 +1898,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
                   <Play className="h-4 w-4 text-white fill-white" />
                   {'Retrain Model'}
                 </button>
+
+                <PublishModelButton lang="en" token={token} disabled={trainingModel} />
 
                 <button
                   type="button"

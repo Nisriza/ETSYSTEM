@@ -4,7 +4,6 @@ import { apiFetch } from '../lib/api.ts';
 interface PopularRoute {
   origin: string;
   destination: string;
-  perDay: number;
   busiestHour: number;
   busiestPassengers: number;
   fewestHour: number;
@@ -33,7 +32,6 @@ const COPY = {
     intro: 'Where most people travel.',
     empty: 'Popular routes are not available right now.',
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-    perDay: (n: string) => `About ${n} people take this route every day.`,
     busiest: 'Most people',
     fewest: 'Fewest people',
     at: (time: string, n: string) => `around ${time} (about ${n})`,
@@ -45,7 +43,6 @@ const COPY = {
     intro: 'Laluan yang paling ramai penumpang.',
     empty: 'Laluan popular tidak tersedia buat masa ini.',
     days: ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'],
-    perDay: (n: string) => `Kira-kira ${n} orang menggunakan laluan ini setiap hari.`,
     busiest: 'Paling ramai',
     fewest: 'Paling kurang',
     at: (time: string, n: string) => `sekitar ${time} (kira-kira ${n} orang)`,
@@ -78,7 +75,6 @@ export default function PopularRoutes({ lang }: { lang: 'en' | 'bm' }) {
           return (
             <li key={`${r.origin}-${r.destination}`} className="py-3 text-xs text-slate-600 leading-relaxed">
               <p className="text-sm font-bold text-slate-800">{r.origin} → {r.destination}</p>
-              <p className="mt-0.5">{c.perDay(roughly(r.perDay))}</p>
               <p className="mt-1.5"><span className="font-bold text-red-700">{c.busiest}:</span> {c.at(busiest, roughly(r.busiestPassengers))}</p>
               {r.fewestHour !== r.busiestHour && (
                 <p><span className="font-bold text-emerald-700">{c.fewest}:</span> {c.at(hourLabel(r.fewestHour, lang), roughly(r.fewestPassengers))}</p>

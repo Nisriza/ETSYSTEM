@@ -15,8 +15,6 @@
  */
 import { ALL_ETS_STATIONS } from './etsNetwork.ts';
 
-export const ETS_CONNECTIONS_EFFECTIVE = { en: '1 January 2027', bm: '1 Januari 2027' };
-export const KTMB_TIMETABLE_URL = 'https://www.ktmb.com.my/train-timetable/';
 
 interface TrainPattern {
   trains: string[];

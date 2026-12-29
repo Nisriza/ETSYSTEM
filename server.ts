@@ -14,6 +14,7 @@ import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
+import { publishModel } from './src/lib/publishModel.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
 
@@ -2403,6 +2404,20 @@ app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) =>
   } catch (error: any) {
     console.error('Failed to start training:', error);
     res.status(500).json({ error: error.message || 'Failed to start training.' });
+  }
+});
+
+// Sends the new model to GitHub; Vercel then updates the live website.
+app.post('/api/admin/model/publish', authenticateToken, async (req: any, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (hostedMlDisabled(res)) return;
+  if (trainingState.isTraining) return res.status(409).json({ code: 'busy' });
+  try {
+    const code = await publishModel();
+    res.status(code === 'published' || code === 'up_to_date' ? 200 : 409).json({ code });
+  } catch (error) {
+    console.error('Publish model failed:', error);
+    res.status(500).json({ error: 'Could not update the website. Please try again.' });
   }
 });
 

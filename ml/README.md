@@ -18,7 +18,7 @@ All training code and historical CSVs now live in `ml/train/`.
 
 ## After retraining
 
-Commit and push these files so the live website uses the new results: `ml/model_forest.bin.gz`, `ml/model_columns.json`, `ml/route_coverage.json`, `model_metadata.json` and `src/data/routeFacts.json`.
+Press **Update Live Website** on the admin model page (local app only). It commits and pushes only these files, and Vercel then updates the live website: `ml/model_forest.bin.gz`, `ml/model_columns.json`, `ml/route_coverage.json`, `model_metadata.json` and `src/data/routeFacts.json`.
 
 ## Data separation
 - Historical ridership: `ml/train/ets_YYYY.csv`. Never modified by searches or predictions.

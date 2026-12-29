@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, MapPin, Train } from 'lucide-react';
-import { ALL_ETS_STATIONS, ETS_STATIONS, SUBANG_JAYA, type EtsStation } from '../lib/etsNetwork.ts';
-import { ETS_CONNECTIONS, ETS_CONNECTIONS_EFFECTIVE, KTMB_TIMETABLE_URL } from '../lib/etsConnections.ts';
+import { ALL_ETS_STATIONS, ETS_STATIONS, type EtsStation } from '../lib/etsNetwork.ts';
+import { ETS_CONNECTIONS } from '../lib/etsConnections.ts';
 
 interface EtsNetworkMapProps {
   lang: 'en' | 'bm';
@@ -23,12 +23,6 @@ const COPY = {
     plan: 'Use this route',
     connections: (n: number) => `${n} direct connections`,
     changeNote: 'The list shows stations with a direct train. For any other ETS station, you need to change trains.',
-    listTitle: 'How many stations does each station connect to?',
-    listHint: 'Tap a station to see where its trains go.',
-    source: (date: string) => `Based on KTMB’s ETS timetable effective ${date}.`,
-    sourceLink: 'Check with KTMB',
-    branch: 'Branch stop on the Port Klang line',
-    branchNote: 'Only a few ETS trains start or end here.',
     sharedNote:
       'This stop is also used by KTM Komuter or Intercity services, so it is not ETS-only.',
     hubNote:
@@ -41,7 +35,7 @@ const COPY = {
     continues: 'continues',
     stops: (n: number) => `${n} ${n === 1 ? 'stop' : 'stops'}`,
     corridorNote:
-      'Schematic west-coast corridor · 45 ETS stops, including 5 ETS-only stations in Perak. Subang Jaya is on a branch, so it is in the list below.',
+      'Schematic west-coast corridor · 45 ETS stops, including 5 ETS-only stations in Perak. Subang Jaya is on a branch line, so it is not on this map.',
     mapLabel: 'ETS line map with every station marked under its state',
   },
   bm: {
@@ -55,12 +49,6 @@ const COPY = {
     plan: 'Guna laluan ini',
     connections: (n: number) => `${n} sambungan terus`,
     changeNote: 'Senarai ini menunjukkan stesen yang ada tren terus. Untuk stesen ETS lain, anda perlu bertukar tren.',
-    listTitle: 'Setiap stesen bersambung dengan berapa stesen?',
-    listHint: 'Tekan stesen untuk melihat ke mana trennya pergi.',
-    source: (date: string) => `Berdasarkan jadual ETS KTMB berkuat kuasa ${date}.`,
-    sourceLink: 'Semak dengan KTMB',
-    branch: 'Perhentian cabang di laluan Pelabuhan Klang',
-    branchNote: 'Hanya beberapa tren ETS bermula atau berakhir di sini.',
     sharedNote:
       'Perhentian ini juga digunakan oleh perkhidmatan KTM Komuter atau Intercity, jadi ia bukan ETS sahaja.',
     hubNote:
@@ -73,7 +61,7 @@ const COPY = {
     continues: 'bersambung',
     stops: (n: number) => `${n} perhentian`,
     corridorNote:
-      'Koridor pantai barat skematik · 45 perhentian ETS, termasuk 5 stesen ETS sahaja di Perak. Subang Jaya berada di laluan cabang, jadi ia ada dalam senarai di bawah.',
+      'Koridor pantai barat skematik · 45 perhentian ETS, termasuk 5 stesen ETS sahaja di Perak. Subang Jaya berada di laluan cabang, jadi ia tiada pada peta ini.',
     mapLabel: 'Peta laluan ETS dengan setiap stesen ditanda mengikut negeri',
   },
 } as const;
@@ -161,10 +149,9 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
     return result;
   }, []);
 
-  const selected = ALL_ETS_STATIONS.find((station) => station.name === selectedName) ?? ETS_STATIONS[0];
+  const selected = ETS_STATIONS.find((station) => station.name === selectedName) ?? ETS_STATIONS[0];
   // Changing the station can make the old destination unreachable.
   useEffect(() => setDestination(''), [selectedName]);
-  const isBranch = selected.name === SUBANG_JAYA.name;
   const selectedIndex = ETS_STATIONS.findIndex((station) => station.name === selected.name);
   const previous = selectedIndex > 0 ? ETS_STATIONS[selectedIndex - 1] : undefined;
   const next =
@@ -396,12 +383,11 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
                 {stateLabel(selected.state, lang)}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{isBranch ? c.branch : c.stopOf(selected.order, ETS_STATIONS.length)}</span>
+              <span>{c.stopOf(selected.order, ETS_STATIONS.length)}</span>
             </p>
           </div>
         </div>
 
-        {!isBranch && (
         <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
           {previous ? (
             <button
@@ -442,7 +428,6 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
             </span>
           )}
         </div>
-        )}
 
         <div id="ets-connections" aria-live="polite" className="mt-3 border-t border-slate-100 pt-3">
           <p className="font-display text-lg font-extrabold text-brand-800">
@@ -496,59 +481,9 @@ export default function EtsNetworkMap({ lang, compact = false, onPlan }: EtsNetw
 
         {!selected.etsOnly && (
           <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-[#7c8b9d]">
-            {isBranch ? c.branchNote : selected.hub ? c.hubNote : c.sharedNote}
+            {selected.hub ? c.hubNote : c.sharedNote}
           </p>
         )}
-      </div>
-
-      {/* Every station with its number of direct connections. */}
-      <div className="mt-4 rounded-md border border-[#dbe4ee] bg-white p-4">
-        <h3 className="font-display text-sm font-extrabold text-brand-950">{c.listTitle}</h3>
-        <p className="mt-0.5 text-[11px] font-medium text-[#5b6b7f]">{c.listHint}</p>
-        <div className="mt-3 space-y-3">
-          {stationsByState.map(([state, stations]) => (
-            <div key={state}>
-              <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#64748b]">
-                {stateLabel(state, lang)}
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {stations.map((station) => {
-                  const count = ETS_CONNECTIONS[station.name].length;
-                  const isSelected = station.name === selected.name;
-                  return (
-                    <button
-                      key={station.name}
-                      type="button"
-                      aria-pressed={isSelected}
-                      aria-label={`${station.name}, ${c.connections(count)}`}
-                      onClick={() => setSelectedName(station.name)}
-                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border py-1 pl-2.5 pr-1 text-[11px] font-semibold transition ${
-                        isSelected
-                          ? 'border-brand-700 bg-brand-700 text-white'
-                          : 'border-[#dbe4ee] bg-[#f8fafc] text-[#334155] hover:border-brand-200 hover:bg-brand-50'
-                      }`}
-                    >
-                      {station.name}
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                          isSelected ? 'bg-white text-brand-800' : 'bg-brand-50 text-brand-700'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="mt-3 text-[10.5px] font-medium text-[#64748b]">
-          {c.source(ETS_CONNECTIONS_EFFECTIVE[lang])}{' '}
-          <a href={KTMB_TIMETABLE_URL} target="_blank" rel="noreferrer" className="font-bold text-brand-700 underline">
-            {c.sourceLink}
-          </a>
-        </p>
       </div>
     </div>
   );

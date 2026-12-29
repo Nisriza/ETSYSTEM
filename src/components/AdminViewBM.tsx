@@ -1,3 +1,4 @@
+import PublishModelButton from './PublishModelButton.tsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -1737,7 +1738,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="model-info-intro">
               <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Model ML'}</h3>
               <p className="text-xs text-slate-500 mt-1">
-                {'Melatih model Random Forest pada data jadual Ridership menggunakan pembahagian 80:20. Latih semula selepas menambah data baru untuk meningkatkan ketepatan.'}
+                {'Melatih model Random Forest pada data penumpang ETS lepas daripada data.gov.my menggunakan pembahagian 80:20. Latih semula selepas menambah data baru untuk meningkatkan ketepatan.'}
               </p>
             </div>
 
@@ -1871,7 +1872,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Jurulatih Random Forest'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Melatih semula model menggunakan semua data bersama, lama dan yang baru dimuat naik. Masa tren dan laluan popular pada komputer ini turut dikemas kini. Untuk mengemas kini laman web sebenar, commit dan push fail baharu.'}
+                {'Melatih semula model menggunakan semua data bersama, lama dan yang baru dimuat naik. Masa tren dan laluan popular pada komputer ini turut dikemas kini.'}
               </p>
 
               {!datasetExists && !trainingModel && (
@@ -1896,6 +1897,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   <Play className="h-4 w-4 text-white fill-white" />
                   {'Latih Semula Model'}
                 </button>
+
+                <PublishModelButton lang="bm" token={token} disabled={trainingModel} />
 
                 <button
                   type="button"

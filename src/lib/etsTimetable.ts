@@ -7,25 +7,26 @@
  * scheduled arrival at the destination. "+1" marks an arrival on the next day.
  */
 
-export const ETS_TIMETABLE_EFFECTIVE = '1 June 2026';
+export const ETS_TIMETABLE_EFFECTIVE = { en: '1 June 2026', bm: '1 Jun 2026' };
 
 export interface EtsTimetableRow {
   from: string;
   to: string;
-  direction: 'north' | 'south';
   departures: number;
   first: string;
   last: string;
-  duration: string;
+  /** Shortest and longest journey. */
+  minMinutes: number;
+  maxMinutes: number;
 }
 
 export const ETS_TIMETABLE_ROWS: EtsTimetableRow[] = [
-  { from: 'KL Sentral', to: 'Ipoh', direction: 'north', departures: 18, first: '07:20', last: '22:50', duration: '2h 00m–2h 35m' },
-  { from: 'KL Sentral', to: 'Butterworth', direction: 'north', departures: 7, first: '08:05', last: '20:15', duration: '3h 35m–4h 20m' },
-  { from: 'KL Sentral', to: 'Padang Besar', direction: 'north', departures: 6, first: '07:20', last: '22:50', duration: '4h 50m–5h 40m' },
-  { from: 'KL Sentral', to: 'JB Sentral', direction: 'south', departures: 7, first: '07:55', last: '20:00', duration: '4h 10m–4h 40m' },
-  { from: 'Butterworth', to: 'KL Sentral', direction: 'south', departures: 7, first: '05:15', last: '18:45', duration: '3h 35m–4h 25m' },
-  { from: 'Padang Besar', to: 'KL Sentral', direction: 'south', departures: 6, first: '07:20', last: '17:00', duration: '4h 50m–5h 45m' },
+  { from: 'KL Sentral', to: 'Ipoh', departures: 18, first: '07:20', last: '22:50', minMinutes: 120, maxMinutes: 155 },
+  { from: 'KL Sentral', to: 'Butterworth', departures: 7, first: '08:05', last: '20:15', minMinutes: 215, maxMinutes: 260 },
+  { from: 'KL Sentral', to: 'Padang Besar', departures: 6, first: '07:20', last: '22:50', minMinutes: 290, maxMinutes: 340 },
+  { from: 'KL Sentral', to: 'JB Sentral', departures: 7, first: '07:55', last: '20:00', minMinutes: 250, maxMinutes: 280 },
+  { from: 'Butterworth', to: 'KL Sentral', departures: 7, first: '05:15', last: '18:45', minMinutes: 215, maxMinutes: 265 },
+  { from: 'Padang Besar', to: 'KL Sentral', departures: 6, first: '07:20', last: '17:00', minMinutes: 290, maxMinutes: 345 },
 ];
 
 export type EtsServiceClass = 'Platinum' | 'Gold' | 'Express';
