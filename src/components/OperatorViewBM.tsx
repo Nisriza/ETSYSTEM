@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { User, Station, Holiday } from '../types.ts';
 import { 
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer 
 } from 'recharts';
 import { 
-  BarChart3, RefreshCw, CheckCircle2, ChevronRight, 
-  Calendar, Clock, AlertCircle, Loader2, 
+  BarChart3, CheckCircle2, ChevronRight, 
+  Calendar, AlertCircle, Loader2, 
   User as UserIcon, LogOut, Sparkles, AlertTriangle, CalendarDays, Download
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import RidershipAnalytics from './RidershipAnalytics.tsx';
+import StateStationMap from './StateStationMap.tsx';
 import TrainTimeSelect, { NoPredictionNotice } from './TrainTimeSelect.tsx';
 
 interface OperatorViewProps {
@@ -19,14 +21,6 @@ interface OperatorViewProps {
 export default function OperatorViewBM({ user, token }: OperatorViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<'analytics' | 'predict' | 'profile' | 'reports'>('analytics');
 
-  // Analytics states
-  const [analyticsData, setAnalyticsData] = useState<{
-    routesAnalytics: { name: string; ridership: number }[];
-    peakHours: { hour: string; passengers: number }[];
-    busiestRoutes: { name: string; ridership: number }[];
-  } | null>(null);
-
-  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Prediction states
@@ -69,7 +63,6 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
-    fetchAnalytics();
     fetchStations();
     fetchHolidays();
     fetchAvailableYears();
@@ -79,21 +72,6 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
     if (res.status === 401 || res.status === 403) {
       localStorage.removeItem('user_token');
       window.location.href = '/';
-    }
-  };
-
-  const fetchAnalytics = async () => {
-    setLoadingAnalytics(true);
-    try {
-      const d = new Date();
-      const res = await apiFetch(`/api/operator/analytics?month=${d.getMonth() + 1}&year=${d.getFullYear()}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) setAnalyticsData(await res.json());
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingAnalytics(false);
     }
   };
 
@@ -245,42 +223,6 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
     }
   };
 
-  // Compute state-level analytics from route data
-
-  const stationState: Record<string, string> = {
-    'Butterworth': 'Penang', 'Penang Sentral': 'Penang',
-    'Ipoh': 'Perak', 'Taiping': 'Perak', 'Teluk Intan': 'Perak',
-    'KL Sentral': 'Kuala Lumpur', 'KL': 'Kuala Lumpur',
-    'Padang Besar': 'Perlis', 'Arau': 'Perlis',
-    'Gemas': 'Negeri Sembilan', 'Seremban': 'Negeri Sembilan',
-    'Pulau Sebang/Tampin': 'Melaka',
-    'JB Sentral': 'Johor', 'Johor Bahru': 'Johor',
-    'Kuantan': 'Pahang',
-    'Alor Setar': 'Kedah',
-    'Kota Bharu': 'Kelantan',
-    'Kuala Terengganu': 'Terengganu',
-  };
-  const getStateFromStation = (name: string) => {
-    const station = stations.find(s => s.name === name);
-    if (station?.state) return station.state;
-    return stationState[name] || null;
-  };
-  const getStateAnalytics = () => {
-    if (!analyticsData) return [];
-    const allStates = new Set<string>();
-    for (const s of stations) { if (s.state) allStates.add(s.state); }
-    for (const v of Object.values(stationState)) allStates.add(v);
-    if (allStates.size === 0) return [];
-    const stateMap: Record<string, number> = {};
-    for (const state of allStates) stateMap[state] = 0;
-    analyticsData.routesAnalytics.forEach(route => {
-      const originName = route.name.split(' → ')[0];
-      const state = getStateFromStation(originName);
-      if (state && stateMap[state] !== undefined) stateMap[state] += route.ridership;
-    });
-    return Object.entries(stateMap).map(([state, ridership]) => ({ state, ridership }));
-  };
-
   // Password change
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -355,7 +297,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
           <div className="flex items-center gap-2" id="op-tab-select">
             <button
               id="subtab-btn-analytics"
-              onClick={() => { setActiveSubTab('analytics'); fetchAnalytics(); }}
+              onClick={() => { setActiveSubTab('analytics'); }}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 activeSubTab === 'analytics' 
                   ? 'bg-[#3162a6] text-white shadow-sm border border-[#27508a]' 
@@ -403,118 +345,19 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
 
       <div className="px-4 md:px-8 py-8 max-w-7xl mx-auto" id="operator-viewport">
         {/* ==================== ANALYTICS VIEW ==================== */}
-        {activeSubTab === 'analytics' && (
-          <div className="space-y-8" id="analytics-grid">
-            <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm" id="analytics-header">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Trend Permintaan Perjalanan Dinamik'}</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">{'Ramalan penumpang merentas semua laluan transit dan waktu puncak.'}</p>
-                </div>
-                <button
-                  id="btn-op-refresh"
-                  onClick={fetchAnalytics}
-                  disabled={loadingAnalytics}
-                  className="p-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition cursor-pointer"
-                >
-                  <RefreshCw className={`h-3 w-3 inline ${loadingAnalytics ? 'animate-spin' : ''}`} /> {'Segerakkan'}
-                </button>
-              </div>
-            </div>
-
-            {loadingAnalytics ? (
-              <div className="text-center py-20 bg-white border border-slate-100 rounded-2xl shadow-sm">
-                <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mx-auto" />
-                <p className="text-xs text-slate-500 mt-2 font-semibold">{'Memuatkan data penumpang...'}</p>
-              </div>
-            ) : analyticsData ? (
-              <>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8" id="op-charts-row">
-                  {/* CHART 1: Bar chart of ridership by state */}
-                  <div className="bg-white p-6 rounded-2xl border border-slate-150 shadow-sm" id="chart-routes-wrapper">
-                    <h4 className="font-display font-extrabold text-slate-800 text-sm mb-4 uppercase tracking-wider flex items-center gap-1.5">
-                      <BarChart3 className="h-4 w-4 text-indigo-500" /> {'Penumpang mengikut Negeri'}
-                    </h4>
-                    <div className="h-72 w-full" id="routes-chart">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={getStateAnalytics()} margin={{ top: 10, right: 10, left: 0, bottom: 10 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                          <XAxis dataKey="state" tick={{ fontSize: 9 }} stroke="#64748b" />
-                          <YAxis tick={{ fontSize: 9 }} stroke="#64748b" />
-                          <Tooltip wrapperStyle={{ fontSize: 11, fontFamily: 'sans-serif' }} />
-                          <Bar dataKey="ridership" name={'Jumlah Penumpang'} fill="#1f75ab" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* CHART 2: Peak demand periods */}
-                  <div className="bg-white p-6 rounded-2xl border border-slate-150 shadow-sm" id="chart-hours-wrapper">
-                    <h4 className="font-display font-extrabold text-slate-800 text-sm mb-4 uppercase tracking-wider flex items-center gap-1.5">
-                      <Clock className="h-4 w-4 text-indigo-500" /> {'Beban Perjalanan Harian'}
-                    </h4>
-                    <div className="h-72 w-full" id="hours-chart">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={analyticsData.peakHours} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                          <XAxis dataKey="hour" tick={{ fontSize: 9 }} stroke="#64748b" />
-                          <YAxis tick={{ fontSize: 9 }} stroke="#64748b" />
-                          <Tooltip wrapperStyle={{ fontSize: 11, fontFamily: 'sans-serif' }} />
-                          <Legend wrapperStyle={{ fontSize: 10, paddingTop: 10 }} />
-                          <Line type="monotone" dataKey="passengers" name={'Anggaran Penumpang'} stroke="#d97706" strokeWidth={2.5} activeDot={{ r: 8 }} />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Busiest Routes Table */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm" id="table-busiest-wrapper">
-                  <h4 className="font-display font-extrabold text-slate-800 text-sm mb-4 uppercase tracking-wider">
-                    {'Kedudukan Transit mengikut Negeri'}
-                  </h4>
-                  <div className="overflow-x-auto rounded-xl">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-slate-50 text-slate-500 font-bold border-b border-slate-100">
-                          <th className="p-3">{'Kedudukan'}</th>
-                          <th className="p-3">{'Negeri'}</th>
-                          <th className="p-3">{'Jumlah Penumpang'}</th>
-                          <th className="p-3 text-right">{'Status'}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50 font-semibold text-slate-700">
-                        {getStateAnalytics().sort((a, b) => b.ridership - a.ridership).map((state, i) => (
-                          <tr key={state.state} className="hover:bg-slate-50/50">
-                            <td className="p-3 font-mono text-slate-400">#{i + 1}</td>
-                            <td className="p-3 font-bold text-slate-800">{state.state}</td>
-                            <td className="p-3 font-mono">{state.ridership.toLocaleString()} {'penumpang'}</td>
-                            <td className="p-3 text-right">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                                state.ridership > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-slate-50 text-slate-400 border border-slate-200'
-                              }`}>
-                                {state.ridership > 0 ? 'Aktif' : 'Tiada Data'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="text-center py-16 bg-white rounded-lg border border-slate-100 shadow-sm">
-                <AlertCircle className="w-10 h-10 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500 mt-2">{'Tidak dapat mengira trend model. Klik Segerakkan untuk mencuba lagi.'}</p>
-              </div>
-            )}
-          </div>
-        )}
+        {activeSubTab === 'analytics' && <RidershipAnalytics lang="bm" token={token} />}
 
         {/* ==================== PREDICT DEMAND TAB ==================== */}
         {activeSubTab === 'predict' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="predict-grid">
+            <StateStationMap
+              lang="bm"
+              stations={stations}
+              originId={originId}
+              destId={destId}
+              disabled={step > 1}
+              onPick={(from, to) => { setOriginId(from); setDestId(to); setRouteStatus('idle'); setSuggestions([]); }}
+            />
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 md:p-8" id="predict-flow-card">
               <div className="mb-6" id="predict-header">
                 <h3 className="font-display text-xl font-bold text-slate-800 mt-2">{'Perancang Ramalan Permintaan Laluan'}</h3>

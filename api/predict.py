@@ -49,6 +49,7 @@ _columns = None
 _column_index = None
 _coverage = None
 _coverage_loaded = False
+_covered_routes = None
 
 
 def _read_array(data, offset, typecode, count):
@@ -134,12 +135,16 @@ def _load_coverage():
 
 
 def _is_supported(origin, destination, cols):
+    global _covered_routes
     coverage = _load_coverage()
     if coverage:
-        origins = set(coverage.get('origins', []))
-        dests = set(coverage.get('destinations', []))
-        routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
-        return origin in origins and destination in dests and (origin, destination) in routes
+        if _covered_routes is None:
+            _covered_routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
+        return (
+            origin in coverage.get('origins', [])
+            and destination in coverage.get('destinations', [])
+            and (origin, destination) in _covered_routes
+        )
     # fallback: only allow stations the model actually learned
     return ('orig_' + origin) in cols and ('dest_' + destination) in cols
 

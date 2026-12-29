@@ -1,11 +1,11 @@
 import PublishModelButton from './PublishModelButton.tsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
   Users, MapPin, BarChart3, Calendar, Database, Cpu, Plus, Trash2, Edit, Save, 
   RotateCw, RefreshCw, CheckCircle2, ChevronRight, Sparkles, Server, 
-  TrendingUp, BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
+  BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
 import { apiFetch, apiUrl } from '../lib/api.ts';
 
@@ -36,9 +36,9 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   const [telemetry, setTelemetry] = useState<{
     userCounts: Record<string, number>;
     stationsByState: { state: string; count: number }[];
-    totalPredictions: number;
-    topRoutes: { origin: string; destination: string; volume: number; demandLevel: string; avgRidership: number }[];
-    dailyVolume: { date: string; volume: number }[];
+    /** null when the numbers could not be read. */
+    topRoutes: { origin: string; destination: string; volume: number; demandLevel: string | null }[] | null;
+    dailyPredictions: DailyPredictions[] | null;
   } | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
 
@@ -118,7 +118,10 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
   const fetchSubTabData = () => {
     if (activeSubTab === 'users') fetchUsers();
-    if (activeSubTab === 'telemetry') fetchTelemetry();
+    if (activeSubTab === 'telemetry') {
+      fetchTelemetry();
+      fetchModelMetrics();
+    }
     if (activeSubTab === 'holidays') fetchHolidays();
     if (activeSubTab === 'model') {
       fetchModelMetrics();
@@ -319,7 +322,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   };
 
   const handleCopyHolidayFeed = async () => {
-    const feedUrl = apiUrl('/api/holidays.ics');
+    const feedUrl = new URL(apiUrl('/api/holidays.ics'), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(feedUrl);
       showToast('URL suapan cuti disalin. Dalam Google Calendar pilih Other calendars → From URL.');
@@ -1174,47 +1177,37 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                 </div>
               </div>
 
-              <div className="bg-slate-900 text-white p-5 rounded-2xl shadow-sm flex items-center justify-between">
+              <div className="bg-slate-900 text-white p-5 rounded-2xl shadow-sm flex flex-col justify-between gap-4" id="retrain-card">
                 <div>
-                  <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Integriti Sistem'}</span>
-                  <h4 className="text-3xl font-extrabold text-white mt-1.5 font-mono">OK</h4>
-                  <p className="text-xs text-indigo-400 mt-1 font-bold">{'Integriti Sistem'}</p>
+                  <h4 className="text-lg font-extrabold text-white">{'Model Ramalan'}</h4>
+                  <p className="text-xs text-slate-300 mt-1">
+                    {modelMetrics?.trainedAt
+                      ? `Latihan terakhir: ${new Date(modelMetrics.trainedAt).toLocaleDateString('ms-MY', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                      : 'Belum dilatih'}
+                  </p>
                 </div>
-                <div className="p-3 bg-slate-800 text-indigo-400 rounded-xl">
-                  <TrendingUp className="h-5 w-5 animate-pulse" />
-                </div>
+                <button
+                  type="button"
+                  id="btn-go-retrain"
+                  onClick={() => setActiveSubTab('model')}
+                  className="inline-flex w-fit items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  {'Pergi ke Latih Semula'}
+                </button>
               </div>
             </div>
 
             {/* Graph Chart and Route Rankings */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="telemetry-details">
-              {/* Plot */}
-              <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="queries-trend-plot">
-                <h4 className="font-display font-extrabold text-sm uppercase text-slate-800 mb-4 tracking-wider flex items-center gap-1.5">
-                  <Cpu className="h-4 w-4 text-indigo-600" /> {'Traffic Pertanyaan Harian (14 Hari)'}
-                </h4>
-                {telemetry ? (
-                  <div className="h-72 w-full" id="area-graph">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={telemetry.dailyVolume} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f8fafc" />
-                        <XAxis dataKey="date" tick={{ fontSize: 9 }} stroke="#64748b" />
-                        <YAxis tick={{ fontSize: 9 }} stroke="#64748b" />
-                        <Tooltip />
-                        <Area type="monotone" dataKey="volume" stroke="#1f75ab" fill="#4a93c4" fillOpacity={0.15} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                ) : (
-                  <div className="text-center py-24 text-slate-400 text-xs">{'Memuatkan...'}</div>
-                )}
-              </div>
+              <PredictionChart lang="bm" loading={loadingTelemetry} data={telemetry?.dailyPredictions} />
 
               {/* Busiest Queries */}
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 max-h-96 overflow-y-auto" id="top-predicted-queries">
-                <h4 className="font-display font-bold text-xs text-slate-400 uppercase tracking-widest mb-3">{'Laluan Paling Dicari'}</h4>
+                <h4 className="font-display font-bold text-xs text-slate-400 uppercase tracking-widest">{'Laluan Paling Dicari'}</h4>
+                <p className="mt-1 mb-3 text-xs text-slate-500">{'Dikira daripada ramalan yang dibuat pengguna dalam sistem ini.'}</p>
                 
-                {telemetry && telemetry.topRoutes.length > 0 ? (
+                {telemetry?.topRoutes && telemetry.topRoutes.length > 0 ? (
                   <div className="space-y-3" id="top-routes-list">
                     {telemetry.topRoutes.map((route, i) => {
                       const badgeColor =
@@ -1228,20 +1221,22 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                             <p className="text-xs font-bold text-slate-800">{route.origin} ➔ {route.destination}</p>
                             <div className="flex items-center gap-2 mt-0.5">
                               <span className="text-[10px] text-slate-400 font-semibold">{'Kedudukan'} #{i + 1}</span>
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badgeColor}`}>
-                                {route.demandLevel}
-                              </span>
+                              {route.demandLevel && (
+                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badgeColor}`}>
+                                  {{ Low: 'Rendah', Medium: 'Sederhana', High: 'Tinggi', 'Very High': 'Sangat Tinggi' }[route.demandLevel]}
+                                </span>
+                              )}
                             </div>
                           </div>
-                          <span className="bg-indigo-50 border border-indigo-100 text-indigo-700 text-sm font-bold px-2.5 py-0.5 rounded-lg">
-                            {'Jumlah: '}{route.volume}
+                          <span className="shrink-0 whitespace-nowrap bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold px-2.5 py-0.5 rounded-lg">
+                            {'Carian: '}{route.volume}
                           </span>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="text-center py-12 text-slate-400 text-xs">{'Tiada permintaan ramalan direkodkan lagi.'}</div>
+                  <div className="text-center py-12 text-slate-400 text-xs">{telemetry && !telemetry.topRoutes ? 'Gagal memuatkan laluan.' : 'Tiada permintaan ramalan direkodkan lagi.'}</div>
                 )}
               </div>
             </div>

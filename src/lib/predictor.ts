@@ -1,4 +1,5 @@
 import { getDB } from '../db/sqlite.ts';
+import { getSavedPrediction } from './liveModel.ts';
 import fs from 'fs';
 import path from 'path';
 import { exec, execFile } from 'child_process';
@@ -171,14 +172,20 @@ export async function predictRidership(
   const isHolidayRecord = await db.get('SELECT id FROM Holidays WHERE date = ?', [dateStr]);
   const isHolidayFlag = isHolidayRecord ? 1 : 0;
 
-  // 2. Run inference. Vercel functions cannot spawn a child process, so there
+  // 2. The live website first looks for the result saved by the admin's last
+  //    update. Anything not saved there is calculated with the bundled model.
+  const saved = await getSavedPrediction(origin, destination, dateStr, timeStr);
+
+  // 3. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
   //    calls ml/predict.py directly.
   let prediction: number;
   let std = 0;
   try {
     let result: any;
-    if (process.env.VERCEL || process.env.VERCEL_ENV) {
+    if (saved) {
+      result = saved;
+    } else if (process.env.VERCEL || process.env.VERCEL_ENV) {
       // VERCEL_URL is the per-deployment address, which Vercel can put behind a
       // login page. In production, call the public address instead.
       const hostName = process.env.VERCEL_ENV === 'production' && process.env.VERCEL_PROJECT_PRODUCTION_URL

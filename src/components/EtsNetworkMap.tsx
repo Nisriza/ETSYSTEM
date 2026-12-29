@@ -75,7 +75,7 @@ const STATE_LABELS: Record<string, { en: string; bm: string }> = {
   Johor: { en: 'Johor', bm: 'Johor' },
 };
 
-function stateLabel(state: string, lang: 'en' | 'bm') {
+export function stateLabel(state: string, lang: 'en' | 'bm') {
   return STATE_LABELS[state]?.[lang] ?? state;
 }
 

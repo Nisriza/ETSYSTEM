@@ -14,7 +14,7 @@ import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
-import { publishModel } from './src/lib/publishModel.ts';
+import { publishModel, refreshLiveModel } from './src/lib/liveModel.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
 
@@ -838,17 +838,19 @@ app.get('/api/stations', async (req, res) => {
 });
 
 // Most travelled routes, in plain facts (people per day, busiest hour and day).
-app.get('/api/routes/popular', (_req, res) => {
+app.get('/api/routes/popular', async (_req, res) => {
+  await refreshLiveModel();
   res.json(getPopularRoutes(3));
 });
 
 // Trains a passenger can pick on a route, instead of typing any time.
-app.get('/api/routes/times', (req, res) => {
+app.get('/api/routes/times', async (req, res) => {
   const origin = String(req.query.origin || '').trim();
   const destination = String(req.query.destination || '').trim();
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
+  await refreshLiveModel();
   res.json(getRouteTimes(origin, destination));
 });
 
@@ -1526,6 +1528,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     }
 
     const recommendations = [];
+    await refreshLiveModel();
     // Use the route's busiest real train hour; the old fixed 17:00 had no train
     // on some routes.
     const adviceTime = `${getBusiestTime(origin, destination) ?? '17:00'}:00`;
@@ -1557,48 +1560,54 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
 // 7. OPERATOR ANALYTICS & REPORTS (CRUD)
 // ==========================================
 
+// Real past passengers for one month: by boarding state and by departure hour.
+// Without a month it uses the newest one with at least a week of data.
 app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
   try {
     const db = await getDB();
+    const available = (await db.all(`
+      SELECT CAST(SPLIT_PART(date, '/', 2) AS INTEGER) AS month,
+             CAST(SPLIT_PART(date, '/', 3) AS INTEGER) AS year,
+             COUNT(DISTINCT CAST(SPLIT_PART(date, '/', 1) AS INTEGER)) AS days
+      FROM Ridership
+      WHERE date ~ '^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$'
+      GROUP BY 1, 2
+      ORDER BY 2 DESC, 1 DESC
+    `)).map((r: any) => ({ month: Number(r.month), year: Number(r.year), days: Number(r.days) }));
 
-    const histData = await db.all(
-      `SELECT origin, destination, SUM(ridership_count) as total_ridership 
-       FROM Ridership 
-       GROUP BY origin, destination`
-    );
+    if (!available.length) return res.json({ month: null, year: null, available: [], byState: [], byHour: [] });
 
-    // If empty historical base, fallback to seed-based analytical simulations
-    const hasData = histData.length > 0;
-    const routesData = hasData ? histData.map(r => ({
-      name: `${r.origin} → ${r.destination}`,
-      ridership: r.total_ridership
-    })) : [
-      { name: 'Butterworth → KL Sentral', ridership: 12400 + Math.floor(Math.random() * 3200) },
-      { name: 'Ipoh → KL Sentral', ridership: 8500 + Math.floor(Math.random() * 2100) },
-      { name: 'Padang Besar → KL Sentral', ridership: 6800 + Math.floor(Math.random() * 1800) },
-      { name: 'KL Sentral → Butterworth', ridership: 11200 + Math.floor(Math.random() * 2900) },
-      { name: 'Gemas → KL Sentral', ridership: 4100 + Math.floor(Math.random() * 1200) }
-    ];
+    const newest = available.find((a) => a.days >= 7) ?? available[0];
+    const month = parseInt(String(req.query.month ?? ''), 10) || newest.month;
+    const year = parseInt(String(req.query.year ?? ''), 10) || newest.year;
+    const period = [`%/${month}/${year}`, `%/${String(month).padStart(2, '0')}/${year}`];
 
-    // Peak demand hours analytics
-    const peakHours = [
-      { hour: '06:00', passengers: 420 },
-      { hour: '08:00', passengers: 940 },
-      { hour: '10:00', passengers: 530 },
-      { hour: '12:00', passengers: 480 },
-      { hour: '14:00', passengers: 390 },
-      { hour: '16:00', passengers: 680 },
-      { hour: '18:00', passengers: 1050 },
-      { hour: '20:00', passengers: 510 },
-      { hour: '22:00', passengers: 210 }
-    ];
+    const [origins, hours, stations] = await Promise.all([
+      db.all('SELECT origin, SUM(ridership_count) AS total FROM Ridership WHERE date LIKE ? OR date LIKE ? GROUP BY origin', period),
+      db.all(
+        `SELECT CAST(SPLIT_PART(time, ':', 1) AS INTEGER) AS hour, SUM(ridership_count) AS total
+         FROM Ridership
+         WHERE (date LIKE ? OR date LIKE ?) AND time ~ '^[0-9]{1,2}:'
+         GROUP BY 1 ORDER BY 1`,
+        period
+      ),
+      db.all('SELECT name, state FROM Stations'),
+    ]);
 
-    const busiestRoutes = routesData.slice().sort((a, b) => b.ridership - a.ridership);
+    // The historical data spells a few stations differently from the station list.
+    const stateOf = new Map<string, string>(stations.map((s: any) => [toDatasetStation(s.name), s.state]));
+    const totals = new Map<string, number>();
+    for (const row of origins) {
+      const state = stateOf.get(toDatasetStation(row.origin)) || 'Other';
+      totals.set(state, (totals.get(state) ?? 0) + Number(row.total));
+    }
 
     res.json({
-      routesAnalytics: routesData,
-      peakHours,
-      busiestRoutes
+      month,
+      year,
+      available,
+      byState: [...totals].map(([state, ridership]) => ({ state, ridership })).sort((a, b) => b.ridership - a.ridership),
+      byHour: hours.map((r: any) => ({ hour: Number(r.hour), passengers: Number(r.total) })),
     });
   } catch (error) {
     console.error('Failed to compile analytical trends:', error);
@@ -1774,57 +1783,53 @@ app.get('/api/admin/system-usage', authenticateToken, async (req: any, res) => {
     // 2. Stations grouped by state
     const stationsByState = await db.all('SELECT state, COUNT(*) as count FROM Stations GROUP BY state ORDER BY state');
 
-    // 3. Ridership-derived data
-    let totalPredictions = 0;
-    let topRoutes: { origin: string; destination: string; volume: number; demandLevel: string; avgRidership: number }[] = [];
-    let dailyVolume: { date: string; volume: number }[] = [];
+    // 3. What users asked the system to predict (never the historical Ridership
+    //    rows). created_at is stored in UTC; days are counted in Malaysia time.
+    let topRoutes: { origin: string; destination: string; volume: number; demandLevel: string | null }[] | null = null;
+    let dailyPredictions: { date: string; low: number; medium: number; high: number; veryHigh: number; none: number }[] | null = null;
     try {
-      const pc = await db.get('SELECT COUNT(*) as c FROM Ridership');
-      totalPredictions = pc ? pc.c : 0;
-
-      topRoutes = await db.all(`
-        SELECT origin, destination, COUNT(*) as volume, AVG(ridership_count) as avg_ridership
-        FROM Ridership 
-        GROUP BY origin, destination 
-        ORDER BY volume DESC 
+      const routes = await db.all(`
+        SELECT origin, destination, COUNT(*) AS volume, AVG(predicted_ridership) AS avg_predicted
+        FROM PredictionResults
+        GROUP BY origin, destination
+        ORDER BY volume DESC, origin, destination
         LIMIT 5
       `);
-      topRoutes = topRoutes.map((r: any) => {
-        const avg = r.avg_ridership || 0;
-        let level: string;
-        if (avg <= 50) level = 'Low';
-        else if (avg <= 100) level = 'Medium';
-        else if (avg <= 250) level = 'High';
-        else level = 'Very High';
-        return { origin: r.origin, destination: r.destination, volume: r.volume, demandLevel: level, avgRidership: Math.round(avg) };
+      topRoutes = routes.map((r: any) => {
+        const avg = r.avg_predicted === null ? null : Number(r.avg_predicted);
+        const demandLevel = avg === null ? null : avg <= 50 ? 'Low' : avg <= 100 ? 'Medium' : avg <= 250 ? 'High' : 'Very High';
+        return { origin: r.origin, destination: r.destination, volume: Number(r.volume), demandLevel };
       });
-      if (topRoutes.length === 0) {
-        topRoutes.push(
-          { origin: 'Butterworth', destination: 'KL Sentral', volume: 42, demandLevel: 'Low', avgRidership: 35 },
-          { origin: 'Ipoh', destination: 'KL Sentral', volume: 28, demandLevel: 'Low', avgRidership: 42 },
-          { origin: 'Padang Besar', destination: 'Ipoh', volume: 15, demandLevel: 'Low', avgRidership: 28 },
-          { origin: 'KL Sentral', destination: 'Butterworth', volume: 11, demandLevel: 'Low', avgRidership: 22 },
-          { origin: 'Ipoh', destination: 'Butterworth', volume: 7, demandLevel: 'Low', avgRidership: 18 }
-        );
-      }
 
-      dailyVolume = await db.all(`
-        SELECT date, COUNT(*) as volume 
-        FROM Ridership 
-        GROUP BY date
-        ORDER BY date ASC 
-        LIMIT 10
-      `);
-    } catch (_) {
-      // Ridership table may not exist yet — use defaults
+      const MYT_MS = 8 * 60 * 60 * 1000;
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const days = Array.from({ length: 14 }, (_, i) =>
+        new Date(Date.now() + MYT_MS - (13 - i) * DAY_MS).toISOString().slice(0, 10)
+      );
+      const counts = await db.all(
+        `SELECT TO_CHAR(created_at + INTERVAL '8 hours', 'YYYY-MM-DD') AS day, demand_level, COUNT(*) AS total
+         FROM PredictionResults
+         WHERE created_at + INTERVAL '8 hours' >= ?::timestamp
+         GROUP BY 1, 2`,
+        [days[0]]
+      );
+      const keys: Record<string, 'low' | 'medium' | 'high' | 'veryHigh'> = {
+        Low: 'low', Medium: 'medium', High: 'high', 'Very High': 'veryHigh',
+      };
+      dailyPredictions = days.map((date) => {
+        const row = { date, low: 0, medium: 0, high: 0, veryHigh: 0, none: 0 };
+        for (const c of counts) if (c.day === date) row[keys[c.demand_level] ?? 'none'] += Number(c.total);
+        return row;
+      });
+    } catch (e) {
+      console.warn('Prediction usage unavailable:', (e as any)?.message);
     }
 
     res.json({
       userCounts,
       stationsByState,
-      totalPredictions,
       topRoutes,
-      dailyVolume
+      dailyPredictions
     });
   } catch (error) {
     console.error('System Usage log fetch error:', error);
@@ -2350,8 +2355,7 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
 app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    const metrics = getModelMetrics();
-    res.json(metrics);
+    res.json((await refreshLiveModel()) ?? getModelMetrics());
   } catch (error) {
     res.status(500).json({ error: 'Failed to access model accuracy records.' });
   }
@@ -2372,14 +2376,14 @@ app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) =>
   }
 });
 
-// Sends the new model to GitHub; Vercel then updates the live website.
+// Saves the new results in Supabase, where the live website reads them.
 app.post('/api/admin/model/publish', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;
   if (trainingState.isTraining) return res.status(409).json({ code: 'busy' });
   try {
-    const code = await publishModel();
-    res.status(code === 'published' || code === 'up_to_date' ? 200 : 409).json({ code });
+    const code = await publishModel(req.user.id);
+    res.status(code === 'published' ? 200 : 409).json({ code });
   } catch (error) {
     console.error('Publish model failed:', error);
     res.status(500).json({ error: 'Could not update the website. Please try again.' });

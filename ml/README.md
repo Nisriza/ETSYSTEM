@@ -18,13 +18,18 @@ All training code and historical CSVs now live in `ml/train/`.
 
 ## After retraining
 
-Press **Update Live Website** on the admin model page (local app only). It commits and pushes only these files, and Vercel then updates the live website: `ml/model_forest.bin.gz`, `ml/model_columns.json`, `ml/route_coverage.json`, `model_metadata.json` and `src/data/routeFacts.json`.
+Press **Update Live Website** on the admin model page (local app only, needs the Supabase settings in `.env`). `ml/export_predictions.py` works out the prediction for every route, weekday and hour that has a train. The results are saved in `ModelPredictions` and `ModelVersions`, and the live website uses them within about a minute. No GitHub push is needed.
+
+First time only: run `supabase_model_predictions.sql` in the Supabase SQL Editor.
+
+The model files in this repository are a backup. The live website uses them only when a result is not saved in Supabase.
 
 ## Data separation
 - Historical ridership: `ml/train/ets_YYYY.csv`. Never modified by searches or predictions.
 - Processed training dataset: generated from historical CSVs only.
 - User searches: stored in `RouteSearches`, not training data.
-- Predictions: stored in `PredictionResults`, never actual ridership.
+- Predictions users asked for: stored in `PredictionResults`, never actual ridership.
+- Results of the latest training: stored in `ModelPredictions`, never actual ridership.
 
 ## Install
 
