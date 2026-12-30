@@ -1334,50 +1334,35 @@ async function readGoogleHolidays(year: number): Promise<any[]> {
 async function syncGoogleHolidays(year: number) {
   const events = await readGoogleHolidays(year);
   const db = await getDB();
-  let created = 0;
-  let skipped = 0;
-
-  for (const event of events) {
+  const rows = events.flatMap((event) => {
     const date = String(event?.start?.date || event?.start?.dateTime || '').slice(0, 10);
     const name = cleanGoogleHolidayName(event?.summary);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) {
-      skipped += 1;
-      continue;
-    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) return [];
+    return [[name, date, `google:${event?.id || `${date}:${name}`}`]];
+  });
 
-    const uid = `google:${event?.id || `${date}:${name}`}`;
-    try {
-      const existing = await db.get(
-        'SELECT id FROM Holidays WHERE external_uid = ? OR (name = ? AND date = ?)',
-        [uid, name, date]
-      );
-      if (existing) {
-        skipped += 1;
-        continue;
-      }
-      await db.run(
+  // One statement for the whole year: all of it is saved, or none of it.
+  // Holidays already in the table are left as they are.
+  const added = rows.length
+    ? await db.all(
         `INSERT INTO Holidays (name, date, country, state, source, external_uid)
-         VALUES (?, ?, 'Malaysia', 'ALL', 'google', ?)`,
-        [name, date, uid]
-      );
-      created += 1;
-    } catch (error) {
-      console.warn('Google holiday insert skipped:', (error as any)?.message);
-      skipped += 1;
-    }
-  }
+         VALUES ${rows.map(() => "(?, ?, 'Malaysia', 'ALL', 'google', ?)").join(', ')}
+         ON CONFLICT DO NOTHING RETURNING id`,
+        rows.flat()
+      )
+    : [];
 
   return {
     year,
     fetched: events.length,
-    created,
-    skipped,
+    created: added.length,
+    skipped: events.length - added.length,
     calendarId: GOOGLE_HOLIDAY_CALENDAR_ID,
   };
 }
 
-// Best-effort automatic sync: when the year's rows have never been imported, pull them the first time the holiday
-// list is requested. The in-memory TTL keeps it to one attempt per instance.
+// Best-effort automatic sync: when the year's rows have never been imported,
+// pull them the first time the holiday list is requested. The in-memory TTL keeps it to one attempt per instance.
 async function ensureGoogleHolidaysSynced(year: number): Promise<void> {
   const cached = googleHolidaySyncCache.get(year);
   if (cached && Date.now() - cached.at < GOOGLE_HOLIDAY_SYNC_TTL_MS) return;
