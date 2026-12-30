@@ -227,6 +227,14 @@ function blockGuests(req: any, res: any, next: any) {
   next();
 }
 
+/** Operator charts and reports are for operators and admins only. */
+function operatorsOnly(req: any, res: any, next: any) {
+  if (req.user.role !== 'operator' && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Only operators and admins can open this.' });
+  }
+  next();
+}
+
 /**
  * Increments the successful-login counter used to decide whether the tutorial
  * should be suggested. Returns `null` when the `login_count` column is missing,
@@ -1577,7 +1585,7 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
 
 // Real past passengers for one month: by boarding state and by departure hour.
 // Without a month it uses the newest one with at least a week of data.
-app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
+app.get('/api/operator/analytics', authenticateToken, operatorsOnly, async (req: any, res) => {
   try {
     const past = await getPastRidership();
     const available = getMonths(past);
@@ -1611,7 +1619,7 @@ app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
   }
 });
 
-app.get('/api/operator/reports', authenticateToken, async (req: any, res) => {
+app.get('/api/operator/reports', authenticateToken, operatorsOnly, async (req: any, res) => {
   try {
     const db = await getDB();
     const reports = await db.all(`
@@ -1626,7 +1634,7 @@ app.get('/api/operator/reports', authenticateToken, async (req: any, res) => {
   }
 });
 
-app.post('/api/operator/reports', authenticateToken, async (req: any, res) => {
+app.post('/api/operator/reports', authenticateToken, operatorsOnly, async (req: any, res) => {
   try {
     const { month, year, report_data } = req.body;
 
@@ -1660,7 +1668,7 @@ app.post('/api/operator/reports', authenticateToken, async (req: any, res) => {
   }
 });
 
-app.delete('/api/operator/reports/:id', authenticateToken, async (req: any, res) => {
+app.delete('/api/operator/reports/:id', authenticateToken, operatorsOnly, async (req: any, res) => {
   try {
     const { id } = req.params;
     const db = await getDB();
@@ -1997,7 +2005,7 @@ app.delete('/api/routes/admin/:id', authenticateToken, async (req: any, res) => 
 });
 
 // OPERATOR CSV DOWNLOAD
-app.get('/api/operator/report-months', authenticateToken, async (_req, res) => {
+app.get('/api/operator/report-months', authenticateToken, operatorsOnly, async (_req, res) => {
   try {
     res.json(getMonths(await getPastRidership()));
   } catch (error) {
@@ -2006,7 +2014,7 @@ app.get('/api/operator/report-months', authenticateToken, async (_req, res) => {
   }
 });
 
-app.get('/api/operator/report-csv', authenticateToken, async (req, res) => {
+app.get('/api/operator/report-csv', authenticateToken, operatorsOnly, async (req, res) => {
   try {
     const month = parseInt(String(req.query.month ?? ''), 10);
     const year = parseInt(String(req.query.year ?? ''), 10);
