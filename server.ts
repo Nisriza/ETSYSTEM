@@ -984,6 +984,7 @@ app.post('/api/prediction', authenticateToken, async (req: any, res) => {
       time,
       predictedRidership: prediction.predictedRidership,
       demandLevel: prediction.demandLevel,
+      hasPastData: prediction.hasPastData,
       confidenceStd: prediction.std
     });
   } catch (error: any) {

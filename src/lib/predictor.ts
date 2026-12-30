@@ -96,7 +96,7 @@ export function getDailyPredictions(limit: number, csv: string): DailyPrediction
  */
 export type DemandLevel = 'Low' | 'Medium' | 'High' | 'Very High';
 
-/** 'no_data': route not in the historical data. 'unavailable': service problem. */
+/** 'no_data': station not in the historical data. 'unavailable': service problem. */
 export type NoPredictionReason = 'no_data' | 'unavailable';
 
 export interface PredictionResult {
@@ -104,6 +104,8 @@ export interface PredictionResult {
   isModelPrediction: boolean;
   predictedRidership: number | null;
   demandLevel: DemandLevel | null;
+  /** False: no past data for this route, so the number is a rough estimate. */
+  hasPastData?: boolean;
   std?: number;
   message?: string;
   reason?: NoPredictionReason;
@@ -140,6 +142,7 @@ export async function predictRidership(
   //    runs api/predict.py directly.
   let prediction: number;
   let std = 0;
+  let hasPastData = true;
   try {
     let result: any;
     if (process.env.VERCEL || process.env.VERCEL_ENV) {
@@ -179,6 +182,7 @@ export async function predictRidership(
 
     prediction = result.predictedRidership;
     if (typeof result.std === 'number') std = result.std;
+    hasPastData = result.hasPastData !== false;
   } catch (error) {
     console.warn('Prediction failed (model/Python unavailable):', error);
     return noPrediction('unavailable');
@@ -198,6 +202,8 @@ export async function predictRidership(
     isModelPrediction: true,
     predictedRidership: prediction,
     demandLevel,
+    hasPastData,
     std,
+    ...(hasPastData ? {} : { message: 'No past data for this route: rough estimate.' }),
   };
 }

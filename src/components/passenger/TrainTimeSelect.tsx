@@ -64,6 +64,7 @@ export const NO_DATA_COPY = {
     ktmb: 'Please check the KTMB timetable for train times.',
     unavailable: 'The prediction service is not available right now. Please try again in a moment.',
     unavailableTitle: 'Prediction not available',
+    rough: 'There is no past data for this route, so this number is a rough estimate.',
   },
   bm: {
     title: 'Anggaran kesesakan tidak tersedia',
@@ -74,6 +75,7 @@ export const NO_DATA_COPY = {
     ktmb: 'Sila semak jadual KTMB untuk masa tren.',
     unavailable: 'Perkhidmatan ramalan tidak tersedia buat masa ini. Sila cuba sebentar lagi.',
     unavailableTitle: 'Ramalan tidak tersedia',
+    rough: 'Laluan ini tiada data lepas, jadi nombor ini anggaran kasar sahaja.',
   },
 } as const;
 
@@ -89,6 +91,12 @@ export function NoPredictionNotice({ reason, lang }: { reason?: string; lang: 'e
       </p>
     </div>
   );
+}
+
+/** Shown under the number when nobody was ever recorded on this route. */
+export function RoughEstimateNote({ hasPastData, lang }: { hasPastData?: boolean; lang: 'en' | 'bm' }) {
+  if (hasPastData !== false) return null;
+  return <p className="mt-1 text-xs text-slate-500" id="rough-estimate-note">{NO_DATA_COPY[lang].rough}</p>;
 }
 
 /** Lets passengers pick a real train instead of typing any time. */

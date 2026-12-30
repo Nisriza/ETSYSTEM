@@ -132,19 +132,14 @@ def _load_coverage():
     return _coverage
 
 
-def _is_supported(origin, destination, cols):
+def _has_past_data(origin, destination):
+    """False when no passenger was ever recorded on this route."""
     global _covered_routes
-    coverage = _load_coverage()
-    if coverage:
-        if _covered_routes is None:
-            _covered_routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
-        return (
-            origin in coverage.get('origins', [])
-            and destination in coverage.get('destinations', [])
-            and (origin, destination) in _covered_routes
-        )
-    # fallback: only allow stations the model actually learned
-    return ('orig_' + origin) in cols and ('dest_' + destination) in cols
+    if _covered_routes is None:
+        coverage = _load_coverage() or {}
+        _covered_routes = {(r.get('origin'), r.get('destination')) for r in coverage.get('routes', [])}
+    # Without the list nothing is known, so no warning is shown.
+    return not _covered_routes or (origin, destination) in _covered_routes
 
 
 def _parse_date(value):
@@ -169,7 +164,7 @@ def _parse_hour(value):
 def _no_prediction(payload, message, reason):
     """No number and no level: a made-up estimate would look like an empty train.
 
-    ``reason`` is 'no_data' (route not in the historical data) or 'unavailable'
+    ``reason`` is 'no_data' (station not in the historical data) or 'unavailable'
     (model or service problem), so the website can explain which one it is.
     """
     return {
@@ -195,7 +190,9 @@ def run_prediction(payload):
     data_origin = STATION_ALIASES.get(origin, origin)
     data_destination = STATION_ALIASES.get(destination, destination)
 
-    if not _is_supported(data_origin, data_destination, columns):
+    # The model must know both stations. A route without past data still gets a
+    # number, estimated from other routes at the same stations.
+    if 'orig_' + data_origin not in column_index or 'dest_' + data_destination not in column_index:
         return _no_prediction(
             payload,
             'Crowd estimate not available for this route yet.',
@@ -254,6 +251,7 @@ def run_prediction(payload):
         'time': str(payload.get('time') or ''),
         'predictedRidership': predicted,
         'demandLevel': demand_level,
+        'hasPastData': _has_past_data(data_origin, data_destination),
         'std': round(std, 2),
         'confidenceStd': round(std, 2),
     }

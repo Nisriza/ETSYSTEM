@@ -7,7 +7,7 @@ import {
   User as UserIcon, LogOut, ChevronRight, BookmarkPlus, HelpCircle
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
-import TrainTimeSelect, { NoPredictionNotice } from './TrainTimeSelect.tsx';
+import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from './TrainTimeSelect.tsx';
 import PopularRoutes from './PopularRoutes.tsx';
 import DemandInsight from './DemandInsight.tsx';
 import AttractionChat from './AttractionChat.tsx';
@@ -43,6 +43,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
     predictedRidership: number | null;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
     reason?: 'no_data' | 'unavailable';
+    hasPastData?: boolean;
     message?: string;
     origin?: string;
     destination?: string;
@@ -746,6 +747,7 @@ export default function PassengerView({ user, token, onRequestLogin }: Passenger
                       <p className="text-xs text-slate-500 mt-1">
                         {'Est. for '}{predictionResult.origin}{t(' \u2192 ')}{predictionResult.destination}{' on '}{predictionResult.date}{' ('}{predictionResult.time?.slice(0, 5)}{')'}
                       </p>
+                      <RoughEstimateNote hasPastData={predictionResult.hasPastData} lang="en" />
                     </div>
 
                     <div className="mt-4 md:mt-0 md:ml-6 flex-1">

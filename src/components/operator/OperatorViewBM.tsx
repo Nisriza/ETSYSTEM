@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { User, Station, Holiday } from '../../types.ts';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer 
@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import RidershipAnalytics from './RidershipAnalytics.tsx';
-import StateStationMap from '../passenger/StateStationMap.tsx';
-import TrainTimeSelect, { NoPredictionNotice } from '../passenger/TrainTimeSelect.tsx';
+import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from '../passenger/TrainTimeSelect.tsx';
+
+// The map library is only downloaded when this page needs it.
+const StationMap = lazy(() => import('./StationMap.tsx'));
 
 interface OperatorViewProps {
   user: User;
@@ -34,6 +36,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
   const [predictionResult, setPredictionResult] = useState<{
     supported?: boolean;
     reason?: 'no_data' | 'unavailable';
+    hasPastData?: boolean;
     predictedRidership: number;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
   } | null>(null);
@@ -345,14 +348,9 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
         {/* ==================== PREDICT DEMAND TAB ==================== */}
         {activeSubTab === 'predict' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="predict-grid">
-            <StateStationMap
-              lang="bm"
-              stations={stations}
-              originId={originId}
-              destId={destId}
-              disabled={step > 1}
-              onPick={(from, to) => { setOriginId(from); setDestId(to); setRouteStatus('idle'); setSuggestions([]); }}
-            />
+            <Suspense fallback={<div className="lg:col-span-3 h-96 rounded-2xl bg-white border border-slate-100" />}>
+              <StationMap lang="bm" stations={stations} />
+            </Suspense>
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6 md:p-8" id="predict-flow-card">
               <div className="mb-6" id="predict-header">
                 <h3 className="font-display text-xl font-bold text-slate-800 mt-2">{'Perancang Ramalan Permintaan Laluan'}</h3>
@@ -553,6 +551,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
                       <p className="text-xs text-slate-500 mt-1">
                         {stations.find(s => s.id === parseInt(originId))?.name}{' ➔ '}{stations.find(s => s.id === parseInt(destId))?.name}{' pada '}{travelDate}{' ('}{travelTime}{')'}
                       </p>
+                      <RoughEstimateNote hasPastData={predictionResult.hasPastData} lang="bm" />
                     </div>
 
                     <div className="mt-4 md:mt-0 text-center md:text-right">
