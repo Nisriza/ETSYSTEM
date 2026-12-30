@@ -28,6 +28,7 @@ COLUMNS = ['date', 'time', 'origin', 'destination', 'ridership_count']
 def write_progress(percent, message):
     with open(PROGRESS_PATH, 'w') as f:
         json.dump({'progress': percent, 'log': message}, f)
+    print(f'  {percent:>3}%  {message}', file=sys.stderr, flush=True)  # stdout is for the JSON result
 
 
 def resolve_csv_paths(args):

@@ -5,13 +5,13 @@
   "outputDirectory": "dist",
   "functions": {
     "api/*.ts": {
-      "maxDuration": 30,
+      "maxDuration": 60,
       "includeFiles": "{server.bundle.cjs,model_metadata.json}",
       "excludeFiles": "{ml/**,train/**,historical/**,public/**,dist/**}"
     },
     "api/*.py": {
       "maxDuration": 60,
-      "excludeFiles": "{ml/train/**,ml/dataset/**,ml/uploads/**,ml/output/*.csv,ml/output/*.pkl,ml/output/model.pkl.gz,ml/predict.py,ml/__pycache__/**,dist/**,public/**,node_modules/**}"
+      "excludeFiles": "{ml/train/**,ml/dataset/**,ml/output/*.csv,ml/output/*.pkl,ml/output/model.pkl.gz,ml/predict.py,ml/__pycache__/**,dist/**,public/**,node_modules/**}"
     }
   },
   "rewrites": [

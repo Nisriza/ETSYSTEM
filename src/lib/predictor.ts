@@ -1,7 +1,7 @@
 import { getDB } from '../db/sqlite.ts';
 import fs from 'fs';
 import path from 'path';
-import { exec, execFile } from 'child_process';
+import { execFile } from 'child_process';
 import util from 'util';
 
 const execFileAsync = util.promisify(execFile);
@@ -42,16 +42,7 @@ const defaultMetrics: ModelMetrics = {
   r2: 0,
   trainedAt: '',
   totalRecords: 0,
-  notes: "No model yet. Choose the training files and press Retrain."
-};
-
-// Training state tracking for async background training
-export const trainingState: { isTraining: boolean; algorithm: string; error: string | null; progress: number; logs: string[] } = {
-  isTraining: false,
-  algorithm: 'auto',
-  error: null,
-  progress: 0,
-  logs: [],
+  notes: "No model yet. Run TRAIN_MODEL.bat on your laptop, then upload ets_model.zip."
 };
 
 export function getModelMetrics(): ModelMetrics {
@@ -66,17 +57,6 @@ export function getModelMetrics(): ModelMetrics {
   return defaultMetrics;
 }
 
-export function saveModelMetrics(metrics: ModelMetrics) {
-  try {
-    fs.writeFileSync(METADATA_PATH, JSON.stringify(metrics, null, 2), 'utf8');
-  } catch (error) {
-    console.error("Failed to write model metadata:", error);
-  }
-}
-
-export const DATASET_DIR = path.resolve(process.cwd(), 'ml', 'dataset');
-export const OUTPUT_DIR = path.resolve(process.cwd(), 'ml', 'output');
-export const PREDICTIONS_CSV_PATH = path.resolve(OUTPUT_DIR, 'predictions_by_date.csv');
 
 export interface DailyPredictionRow {
   date: string;
@@ -89,12 +69,10 @@ export interface DailyPredictionRow {
 /**
  * Reads the per-date prediction CSV written by `ml/train/train.py`.
  * `limit` returns only the most recent rows (the CSV is chronological).
- * `csv` is the text of that file when it comes from GitHub.
  */
-export function getDailyPredictions(limit?: number, csv?: string): DailyPredictionRow[] {
+export function getDailyPredictions(limit: number, csv: string): DailyPredictionRow[] {
   try {
-    if (csv === undefined && !fs.existsSync(PREDICTIONS_CSV_PATH)) return [];
-    const lines = (csv ?? fs.readFileSync(PREDICTIONS_CSV_PATH, 'utf8')).trim().split('\n');
+    const lines = csv.trim().split('\n');
     const dataLines = lines.slice(1).filter(l => l.trim());
     const rows: DailyPredictionRow[] = [];
     for (const line of dataLines) {
@@ -108,25 +86,11 @@ export function getDailyPredictions(limit?: number, csv?: string): DailyPredicti
         demand_level: (level || 'Low') as DailyPredictionRow['demand_level'],
       });
     }
-    return typeof limit === 'number' && limit > 0 ? rows.slice(-limit) : rows;
+    return rows.slice(-limit);
   } catch (error) {
     console.error("Failed to read per-date predictions:", error);
     return [];
   }
-}
-
-export function resetModel(): ModelMetrics {
-  try {
-    if (fs.existsSync(METADATA_PATH)) fs.unlinkSync(METADATA_PATH);
-    const mlDir = OUTPUT_DIR;
-    ['model.pkl', 'model.pkl.gz', 'model_cols.pkl', 'model_daily.pkl', 'model_forest.bin.gz', 'model_columns.json', 'predictions_by_date.csv'].forEach(f => {
-      const p = path.resolve(mlDir, f);
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    });
-  } catch (error) {
-    console.error("Failed to delete model files:", error);
-  }
-  return defaultMetrics;
 }
 
 /**
@@ -237,149 +201,3 @@ export async function predictRidership(
     std,
   };
 }
-
-/** Files added from the admin page. The original yearly files never match this. */
-export function listUploadedDatasets(): string[] {
-  if (!fs.existsSync(DATASET_DIR)) return [];
-  return fs.readdirSync(DATASET_DIR).filter(f => /^ets_historical_.+\.csv$/i.test(f)).sort();
-}
-
-/**
- * Everything the model learns from: the yearly files (ets_YYYY.csv) first, then
- * admin uploads. Order matters: train.py keeps the last copy of a repeated row,
- * so an upload replaces older data for the same date, hour and route.
- */
-export function listTrainingDatasets(): string[] {
-  if (!fs.existsSync(DATASET_DIR)) return [];
-  const yearly = fs.readdirSync(DATASET_DIR).filter(f => /^ets_\d{4}\.csv$/i.test(f)).sort();
-  return [...yearly, ...listUploadedDatasets()];
-}
-
-/** `files`: train with these only. Default: every file. */
-export function startTraining(files?: string[]): void {
-  if (trainingState.isTraining) return;
-
-  const trainDir = DATASET_DIR;
-  if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
-
-  trainingState.isTraining = true;
-  trainingState.error = null;
-  trainingState.algorithm = 'rf';
-  trainingState.progress = 0;
-  trainingState.logs = ['Scanning ml/dataset/ folder for datasets...'];
-
-  // Old and new data are always trained together, from scratch.
-  try {
-    const csvFiles = listTrainingDatasets().filter((f) => !files || files.includes(f));
-
-    if (csvFiles.length === 0) {
-      trainingState.error = 'No dataset files found in ml/dataset/ folder.';
-      trainingState.isTraining = false;
-      return;
-    }
-
-    const csvPaths = csvFiles.map(f => path.resolve(trainDir, f));
-
-    let rowCount = 0;
-    for (const p of csvPaths) {
-      const content = fs.readFileSync(p, 'utf8');
-      rowCount += Math.max(0, content.trim().split('\n').length - 1);
-    }
-
-    trainingState.logs = [
-      `Found ${csvFiles.length} dataset file(s): ${csvFiles.join(', ')}.`,
-      `Total ${rowCount} records. Starting training...`
-    ];
-
-    const scriptPath = path.resolve(process.cwd(), 'ml', 'train', 'train.py');
-    const args = csvPaths.map(p => `"${p}"`).join(' ');
-    const command = `python "${scriptPath}" ${args}`;
-    const progressPath = path.resolve(OUTPUT_DIR, 'train_progress.json');
-
-    // Write initial progress
-    fs.writeFileSync(progressPath, JSON.stringify({ progress: 0, log: 'Training started...' }));
-
-    // Poll the progress file every 1.5s while training
-    const progressInterval = setInterval(() => {
-      try {
-        if (fs.existsSync(progressPath)) {
-          const data = JSON.parse(fs.readFileSync(progressPath, 'utf8'));
-          trainingState.progress = data.progress || 0;
-          if (data.log && !trainingState.logs.includes(data.log)) {
-            trainingState.logs = [...trainingState.logs, data.log];
-          }
-        }
-      } catch { /* ignore read errors */ }
-    }, 1500);
-
-    exec(command, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-      clearInterval(progressInterval);
-
-      // Clean up progress file
-      try { fs.unlinkSync(progressPath); } catch { /* ignore */ }
-
-      if (err) {
-        const errMsg = stderr?.trim() || err.message || `Python exited with code ${err.code}`;
-        console.error('Python training failed:', errMsg);
-        trainingState.error = errMsg;
-        trainingState.logs = [...trainingState.logs, 'Error: ' + errMsg];
-        trainingState.isTraining = false;
-        return;
-      }
-      try {
-        const metrics: ModelMetrics = JSON.parse(stdout.trim());
-        saveModelMetrics(metrics);
-        trainingState.progress = 100;
-        trainingState.logs = [...trainingState.logs, 'Training complete.'];
-      } catch (parseErr) {
-        console.error('Failed to parse Python output:', stdout?.slice(0, 500), stderr?.slice(0, 500));
-        trainingState.error = 'Failed to parse model output from Python. Check Python dependencies.';
-        trainingState.logs = [...trainingState.logs, 'Error: Failed to parse Python output.'];
-      }
-      trainingState.isTraining = false;
-    });
-  } catch (err: any) {
-    trainingState.error = err.message || 'Failed to read uploaded CSV.';
-    trainingState.isTraining = false;
-  }
-}
-
-export function getTrainingReport(): string {
-  const metrics = getModelMetrics();
-  const lines = [
-    '===========================================',
-    '   ETS Rider Predict System - Training Report',
-    '===========================================',
-    '',
-    `Date Trained:     ${metrics.trainedAt ? new Date(metrics.trainedAt).toLocaleString() : 'N/A'}`,
-    `Total Records:    ${metrics.totalRecords.toLocaleString()}`,
-    `Processing Time:  ${metrics.processingTime ? metrics.processingTime + 's' : 'N/A'}`,
-    '',
-    '--- Model Performance ---',
-    `R² Score:         ${metrics.r2}`,
-    `MAE (Mean Abs Error): ${metrics.mae}`,
-    `RMSE (Root Mean Sq):  ${metrics.rmse}`,
-    '',
-    `Notes: ${metrics.notes}`,
-    '',
-  ];
-
-  if (metrics.daily && metrics.daily.dates > 0) {
-    const d = metrics.daily;
-    lines.push(
-      '--- Per-Date Demand Forecast ---',
-      `Dates Covered:    ${d.dates} (${d.from} to ${d.to})`,
-      `Forecast MAE:     ${d.holdoutMae} riders/day (time-aware holdout, ${d.holdoutDates} dates)`,
-      `Forecast RMSE:    ${d.holdoutRmse}`,
-      `Forecast R²:      ${d.holdoutR2}`,
-      `Demand Bands:     Low <= ${d.thresholds.lowMax} | Medium <= ${d.thresholds.mediumMax} | High <= ${d.thresholds.highMax} | Very High`,
-      `Band Method:      ${d.levelMethod}`,
-      `Output File:      ${d.file} (rewritten on every training run)`,
-      '',
-    );
-  }
-
-  lines.push('===========================================');
-  return lines.join('\r\n');
-}
-

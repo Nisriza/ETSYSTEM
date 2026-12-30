@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
-import TrainingFiles from './TrainingFiles.tsx';
+import DataAndModel from './DataAndModel.tsx';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
-  Users, MapPin, BarChart3, Calendar, Database, Cpu, Plus, Trash2, Edit, Save, 
+  Users, MapPin, BarChart3, Calendar, Database, Plus, Trash2, Edit, Save, 
   RotateCw, RefreshCw, CheckCircle2, ChevronRight, Sparkles, Server, 
-  BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
+  BarChart, Lock, AlertCircle, AlertTriangle, Loader2, DownloadCloud, Settings
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
@@ -15,7 +15,7 @@ interface AdminViewProps {
   token: string;
 }
 
-type AdminSubTab = 'users' | 'telemetry' | 'holidays' | 'model' | 'operators' | 'stations' | 'profile' | 'dataset';
+type AdminSubTab = 'users' | 'telemetry' | 'holidays' | 'operators' | 'stations' | 'profile' | 'dataset';
 
 export default function AdminView({ user, token }: AdminViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>('users');
@@ -91,9 +91,6 @@ export default function AdminView({ user, token }: AdminViewProps) {
     holdoutMae: number | null;
     rows: { date: string; actual_ridership: number; predicted_ridership: number; error: number; demand_level: 'Low' | 'Medium' | 'High' | 'Very High' }[];
   } | null>(null);
-  const [trainingModel, setTrainingModel] = useState(false);
-  const [trainLogs, setTrainLogs] = useState<string[]>([]);
-  const [trainProgress, setTrainProgress] = useState(0);
 
   // Profile Settings state
   const [profileOldPw, setProfileOldPw] = useState('');
@@ -119,14 +116,9 @@ export default function AdminView({ user, token }: AdminViewProps) {
       fetchModelMetrics();
     }
     if (activeSubTab === 'holidays') fetchHolidays();
-    if (activeSubTab === 'model') {
-      resumeTraining();
-      fetchModelMetrics();
-      fetchDailySummary();
-    }
     if (activeSubTab === 'operators') fetchOperators();
     if (activeSubTab === 'stations') { fetchAdminStations(); fetchRouteConnections(); }
-    if (activeSubTab === 'dataset') { resumeTraining(); fetchDatasetPreview(); }
+    if (activeSubTab === 'dataset') { fetchDailySummary(); fetchDatasetPreview(); }
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -600,185 +592,6 @@ export default function AdminView({ user, token }: AdminViewProps) {
     }
   };
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const stopWatching = () => {
-    if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = null;
-  };
-  useEffect(() => stopWatching, []);
-
-  const watchTraining = () => {
-    stopWatching();
-    // Ask for the real progress until training ends
-    pollRef.current = setInterval(async () => {
-      try {
-        const statusRes = await apiFetch('/api/admin/model/status', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (!statusRes.ok) return;
-        const status = await statusRes.json();
-
-        // Update progress bar and logs from real data
-        setTrainProgress(status.progress);
-        if (status.logs && status.logs.length > 0) {
-          setTrainLogs(status.logs);
-        }
-
-        if (status.isTraining) return;
-
-        stopWatching();
-
-        if (status.error) {
-          setTrainLogs(prev => [...prev, `Training failed: ${status.error}`]);
-          setTrainProgress(0);
-          setTrainingModel(false);
-          alert(`Training failed: ${status.error}`);
-          return;
-        }
-
-        // Training completed successfully
-        const metricsRes = await apiFetch('/api/admin/model', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        const metrics = await metricsRes.json();
-        setModelMetrics(metrics);
-        fetchDailySummary();
-
-        setTrainLogs(prev => [
-          ...prev,
-          `Training complete${metrics.processingTime ? ` (${metrics.processingTime}s elapsed)` : ''}`,
-          'Model ready',
-        ]);
-        setTrainProgress(100);
-        showToast('Training completed.');
-        setTrainingModel(false);
-      } catch (e) {
-        // Ignore polling errors
-      }
-    }, 5000);
-  };
-
-  // Training may have been started earlier, or from GitHub.
-  const resumeTraining = async () => {
-    if (pollRef.current) return;
-    try {
-      const res = await apiFetch('/api/admin/model/status', { headers: { 'Authorization': `Bearer ${token}` } });
-      const status = res.ok ? await res.json() : null;
-      if (!status?.isTraining || pollRef.current) return;
-      setTrainingModel(true);
-      setTrainProgress(status.progress);
-      setTrainLogs(status.logs);
-      watchTraining();
-    } catch {}
-  };
-
-  const triggerRetrain = async (files: string[]) => {
-    setActiveSubTab('model');
-    setTrainingModel(true);
-    setTrainLogs(['Starting training...']);
-    setTrainProgress(0);
-
-    try {
-      const res = await apiFetch('/api/admin/model/retrain', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}` 
-        },
-        body: JSON.stringify({ files })
-      });
-      const d = await res.json();
-
-      if (!res.ok) {
-        alert(d.error || 'Failed to start training.');
-        setTrainingModel(false);
-        return;
-      }
-
-      watchTraining();
-    } catch (e) {
-      console.error(e);
-      setTrainingModel(false);
-    }
-  };
-
-  const stopTraining = async () => {
-    if (!window.confirm('Stop this training? No new model will be saved.')) return;
-    const res = await apiFetch('/api/admin/model/stop', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
-    if (!res.ok) alert((await res.json()).error);
-  };
-
-  const handleResetModel = async () => {
-    if (!window.confirm('Reset the model? This will clear all training data.')) return;
-    try {
-      const res = await apiFetch('/api/admin/model/reset', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const d = await res.json();
-      if (res.ok) {
-        showToast('Model reset successfully.');
-        setModelMetrics(d.metrics);
-        setDailySummary(null);
-        setTrainLogs([]);
-        setTrainProgress(0);
-      } else {
-        alert(d.error || 'Failed to reset model.');
-      }
-    } catch (e) {
-      console.error(e);
-      alert('Failed to reset model.');
-    }
-  };
-
-  const handleDownloadModel = async () => {
-    try {
-      const res = await apiFetch('/api/admin/model/download', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        alert(data.error || 'Failed to download report.');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'ets_training_report.txt';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (e: any) {
-      alert(e.message || 'Failed to download report.');
-    }
-  };
-
-  const handleDownloadPkl = async () => {
-    try {
-      const res = await apiFetch('/api/admin/model/download-pkl', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        alert(data.error || 'Failed to download model.');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'ets_ridership_model.pkl';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (e: any) {
-      alert(e.message || 'Failed to download model.');
-    }
-  };
-
   // ==================== PROFILE SETTINGS ====================
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -861,7 +674,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2" id="admin-tabs">
-              {(['users', 'telemetry', 'operators', 'stations', 'holidays', 'dataset', 'model', 'profile'] as const).map((tab) => (
+              {(['users', 'telemetry', 'operators', 'stations', 'holidays', 'dataset', 'profile'] as const).map((tab) => (
               <button
                 key={tab}
                 id={`admin-tab-btn-${tab}`}
@@ -877,9 +690,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
                  tab === 'operators' ? 'Operator Approval' :
                  tab === 'stations' ? 'Stations & Routes' :
                  tab === 'holidays' ? 'Holidays Calendar' : 
-                 tab === 'model' ? 'ML Model' :
                  tab === 'profile' ? 'Profile Settings' :
-                 tab === 'dataset' ? 'Dataset Upload' : ''}
+                 tab === 'dataset' ? 'Data & Model' : ''}
               </button>
             ))}
           </div>
@@ -1160,11 +972,11 @@ export default function AdminView({ user, token }: AdminViewProps) {
                 <button
                   type="button"
                   id="btn-go-retrain"
-                  onClick={() => setActiveSubTab('model')}
+                  onClick={() => setActiveSubTab('dataset')}
                   className="inline-flex w-fit items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  {'Go to Retrain'}
+                  {'Update Model'}
                 </button>
               </div>
             </div>
@@ -1704,223 +1516,6 @@ export default function AdminView({ user, token }: AdminViewProps) {
           </div>
         )}
 
-        {/* ==================== SUBTAB: ML MODEL CONTROLS ==================== */}
-        {activeSubTab === 'model' && (
-          <div className="max-w-3xl mx-auto space-y-6" id="model-management-panel">
-            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="model-info-intro">
-              <h3 className="font-display font-extrabold text-slate-800 text-lg">{'ML Model'}</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                {'Trains a Random Forest model on past ETS ridership data from data.gov.my using an 80:20 split. Retrain after adding new data to improve accuracy.'}
-              </p>
-            </div>
-
-            {modelMetrics ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6" id="model-grid-metrics">
-                <div className="bg-white p-5 border border-slate-200 rounded-2xl text-center shadow-sm">
-                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Mean Absolute Error (MAE)'}</p>
-                  <p className="text-3xl font-extrabold text-[#3162a6] mt-3 font-mono">{modelMetrics.mae} {'passengers'}</p>
-                  <p className="text-[10px] text-slate-450 text-slate-500 mt-1 font-semibold">{'Average absolute deviation from actual'}</p>
-                </div>
-
-                <div className="bg-white p-5 border border-slate-200 rounded-2xl text-center shadow-sm">
-                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Root Mean Squared Error'}</p>
-                  <p className="text-3xl font-extrabold text-[#D97706] mt-3 font-mono">{modelMetrics.rmse} {'passengers'}</p>
-                  <p className="text-[10px] text-slate-450 text-slate-500 mt-1 font-semibold">{'Penalizes large prediction errors with weight'}</p>
-                </div>
-
-                <div className="bg-white p-5 border border-slate-200 rounded-2xl text-center shadow-sm font-sans">
-                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'R-Squared Accuracy (R²)'}</p>
-                  <p className="text-3xl font-extrabold text-[#10B981] mt-3 font-mono">{(modelMetrics.r2 * 100).toFixed(0)}% {'match'}</p>
-                  <p className="text-[10px] text-slate-450 text-slate-500 mt-1 font-semibold">{'Percentage of variance successfully predicted'}</p>
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-10 bg-slate-50 rounded-xl">{'Loading metrics...'}</div>
-            )}
-
-            {modelMetrics && !trainingModel && modelMetrics.totalRecords > 0 && (
-              <div className="flex justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleDownloadPkl}
-                  className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                >
-                  <DownloadCloud className="h-4 w-4" />
-                  {'Download Model (.pkl)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadModel}
-                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                >
-                  <DownloadCloud className="h-4 w-4" />
-                  {'Download Report (.txt)'}
-                </button>
-              </div>
-            )}
-
-            {/* Per-date demand forecast — regenerated on every training run */}
-            {dailySummary?.exists && dailySummary.thresholds && !trainingModel && (
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="daily-forecast-panel">
-                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-                  <div>
-                    <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Per-Date Demand Forecast'}</h3>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {'One row per calendar date from the training dataset. Rewritten on every retrain.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    id="btn-download-predictions-csv"
-                    onClick={handleDownloadPredictionsCsv}
-                    className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                  >
-                    <DownloadCloud className="h-4 w-4" />
-                    {'Download CSV'}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5 text-center">
-                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Dates covered'}</p>
-                    <p className="text-lg font-extrabold text-slate-800 font-mono mt-1">{dailySummary.dates ?? '—'}</p>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Range'}</p>
-                    <p className="text-[11px] font-extrabold text-slate-800 font-mono mt-1.5">{dailySummary.from ?? '—'} → {dailySummary.to ?? '—'}</p>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Forecast MAE'}</p>
-                    <p className="text-lg font-extrabold text-slate-800 font-mono mt-1">{dailySummary.holdoutMae ?? '—'}</p>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Updated'}</p>
-                    <p className="text-[11px] font-extrabold text-slate-800 font-mono mt-1.5">{dailySummary.generatedAt ? new Date(dailySummary.generatedAt).toLocaleString() : '—'}</p>
-                  </div>
-                </div>
-
-                <p className="text-[10px] text-slate-500 font-semibold mb-3">
-                  {'Daily demand bands'}: {'Low'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Medium'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'High'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Very High'} {'above'} {'(quartiles of actual daily totals in the training dataset)'}
-                </p>
-
-                <div className="overflow-x-auto rounded-xl border border-slate-100">
-                  <table className="min-w-full text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 text-left">
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px]">{'Date'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Actual'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Predicted'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-center">{'Demand Level'}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {dailySummary.rows.map((r) => (
-                        <tr key={r.date} className="border-t border-slate-100">
-                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{r.date}</td>
-                          <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.actual_ridership.toLocaleString()}</td>
-                          <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.predicted_ridership.toLocaleString()}</td>
-                          <td className="px-4 py-2 text-center">
-                            <span className={`inline-block px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold ${
-                              r.demand_level === 'Low' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : r.demand_level === 'Medium' ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : r.demand_level === 'High' ? 'bg-orange-50 text-orange-700 border-orange-200'
-                              : 'bg-red-50 text-red-700 border-red-200'
-                            }`}>{r.demand_level}</span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the 12 most recent dates. The CSV contains every date.'}</p>
-              </div>
-            )}
-
-            {/* Train triggers */}
-            <div className="p-6 bg-slate-900 text-white rounded-2xl shadow-sm text-center relative overflow-hidden" id="training-console">
-              <div className="absolute right-0 bottom-0 translate-x-1/4 translate-y-1/4 opacity-5">
-                <Cpu className="w-64 h-64" />
-              </div>
-
-              <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Random Forest Trainer'}</h4>
-              <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Trains a new model from zero with the files you choose. This also updates train times and popular routes.'}
-              </p>
-
-              <div className="flex flex-col items-center justify-center gap-4">
-                <button
-                  type="button"
-                  id="btn-trigger-model-retrain"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setActiveSubTab('dataset');
-                  }}
-                  disabled={trainingModel}
-                  className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-900/30 cursor-pointer disabled:opacity-50"
-                >
-                  <Play className="h-4 w-4 text-white fill-white" />
-                  {'Choose Files & Retrain'}
-                </button>
-                {trainingModel && (
-                  <button type="button" onClick={stopTraining} className="border border-slate-500 text-slate-200 hover:bg-slate-800 px-6 py-2 rounded-xl text-xs font-bold transition cursor-pointer">
-                    {'Stop Training'}
-                  </button>
-                )}
-
-                <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
-                  {'Training runs on GitHub and takes a while. You can close this page. The website uses the new model a few minutes after training finishes.'}{' '}
-                  <a href="https://github.com/Nisriza/ETSYSTEM/actions/workflows/train.yml" target="_blank" rel="noreferrer" className="underline">
-                    {'See training on GitHub'}
-                  </a>
-                </p>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleResetModel();
-                  }}
-                  disabled={trainingModel}
-                  className="inline-flex items-center gap-2 bg-red-950/40 hover:bg-red-900/60 border border-red-900/50 text-red-400 px-6 py-2 rounded-xl text-[10px] font-bold transition shadow-sm cursor-pointer disabled:opacity-50 mt-2"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {'Delete Pipeline & Reset Model'}
-                </button>
-              </div>
-
-              {(trainingModel || trainLogs.length > 0) && (
-                <div className="mt-6 w-full text-left bg-slate-950 rounded-xl border border-slate-700 p-4 shadow-inner max-w-lg mx-auto">
-                  <div className="flex justify-between items-center mb-3">
-                    <span className="text-[10px] text-slate-400 font-mono tracking-widest font-bold">
-                      {trainingModel ? 'PIPELINE RUNNING' : 'LAST PIPELINE LOG'}
-                    </span>
-                    <span className="text-[10px] text-indigo-400 font-bold font-mono">{trainProgress}%</span>
-                  </div>
-                  <div className="w-full bg-slate-800 rounded-full h-1.5 mb-4 overflow-hidden">
-                    <div className="bg-indigo-500 h-1.5 rounded-full transition-all duration-700 ease-out" style={{ width: `${trainProgress}%` }}></div>
-                  </div>
-                  <div className="h-36 overflow-y-auto font-mono text-[10px] sm:text-[11px] text-emerald-400 leading-relaxed space-y-1 pr-2">
-                    {trainLogs.map((log, i) => (
-                      <div key={i} className="opacity-90">{log}</div>
-                    ))}
-                    {trainProgress < 100 && trainingModel && (
-                      <div className="animate-pulse font-extrabold text-emerald-300">_</div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {modelMetrics && !trainingModel && (
-                <div className="mt-6 space-y-1 text-[11px] text-slate-400 font-semibold" id="last-stamp">
-                  {modelMetrics.totalRecords > 0 && <p>{'Last Pipeline Execution'}: {new Date(modelMetrics.trainedAt).toLocaleString()} | {'Rows Evaluated'}: {modelMetrics.totalRecords}</p>}
-                  <p className="text-indigo-300 bg-indigo-900/40 inline-block px-3 py-1 rounded-full">{modelMetrics.notes}</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* ==================== SUBTAB: PROFILE SETTINGS ==================== */}
         {activeSubTab === 'profile' && (
           <div className="max-w-2xl mx-auto space-y-6" id="admin-profile-tab">
@@ -2018,7 +1613,84 @@ export default function AdminView({ user, token }: AdminViewProps) {
         {/* ==================== SUBTAB: DATASET UPLOAD ==================== */}
         {activeSubTab === 'dataset' && (
           <div className="max-w-5xl mx-auto space-y-6" id="admin-dataset-tab">
-            <TrainingFiles lang="en" token={token} training={trainingModel} onRetrain={triggerRetrain} notify={showToast} />
+            <DataAndModel lang="en" token={token} notify={showToast} onChanged={fetchSubTabData} />
+
+            {/* Per-date demand forecast — regenerated on every training run */}
+            {dailySummary?.exists && dailySummary.thresholds && (
+              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="daily-forecast-panel">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div>
+                    <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Per-Date Demand Forecast'}</h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {'One row per calendar date from the training dataset. Rewritten on every retrain.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-download-predictions-csv"
+                    onClick={handleDownloadPredictionsCsv}
+                    className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                  >
+                    <DownloadCloud className="h-4 w-4" />
+                    {'Download CSV'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5 text-center">
+                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Dates covered'}</p>
+                    <p className="text-lg font-extrabold text-slate-800 font-mono mt-1">{dailySummary.dates ?? '—'}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Range'}</p>
+                    <p className="text-[11px] font-extrabold text-slate-800 font-mono mt-1.5">{dailySummary.from ?? '—'} → {dailySummary.to ?? '—'}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Forecast MAE'}</p>
+                    <p className="text-lg font-extrabold text-slate-800 font-mono mt-1">{dailySummary.holdoutMae ?? '—'}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">{'Updated'}</p>
+                    <p className="text-[11px] font-extrabold text-slate-800 font-mono mt-1.5">{dailySummary.generatedAt ? new Date(dailySummary.generatedAt).toLocaleString() : '—'}</p>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-500 font-semibold mb-3">
+                  {'Daily demand bands'}: {'Low'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Medium'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'High'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Very High'} {'above'} {'(quartiles of actual daily totals in the training dataset)'}
+                </p>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-100">
+                  <table className="min-w-full text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-left">
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px]">{'Date'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Actual'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Predicted'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-center">{'Demand Level'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dailySummary.rows.map((r) => (
+                        <tr key={r.date} className="border-t border-slate-100">
+                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{r.date}</td>
+                          <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.actual_ridership.toLocaleString()}</td>
+                          <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.predicted_ridership.toLocaleString()}</td>
+                          <td className="px-4 py-2 text-center">
+                            <span className={`inline-block px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                              r.demand_level === 'Low' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : r.demand_level === 'Medium' ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : r.demand_level === 'High' ? 'bg-orange-50 text-orange-700 border-orange-200'
+                              : 'bg-red-50 text-red-700 border-red-200'
+                            }`}>{r.demand_level}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the 12 most recent dates. The CSV contains every date.'}</p>
+              </div>
+            )}
 
             {/* Preview Table */}
             {datasetPreview && datasetPreview.rows.length > 0 && (

@@ -5,37 +5,31 @@
 | `ml/dataset` | the data only: one file per year, `ets_YYYY.csv` |
 | `ml/train` | the training code only |
 | `ml/output` | the results only: the model and predictions made by training |
-| `ml/uploads` | new uploads waiting for the next training (made when needed) |
 
-## How to retrain
+## Train a new model
 
-1. On the website, log in as admin and open **Dataset Upload**. It lists the files in `ml/dataset`.
-2. If there is new data, choose one or more CSV files and press **Upload**.
-3. Tick the files to train with and press **Retrain**. The model learns only from the ticked files.
-4. GitHub adds the rows to the right file (rows from 2027 go to `ets_2027.csv`), trains and tests the model, then saves it here.
-5. Vercel deploys the website again with the new model.
+1. Double-click `TRAIN_MODEL.bat` in the project folder. It copies new data from GitHub first.
+2. Press Enter to use every year, or type the years, for example `2025 2026`.
+3. Wait about 5 minutes. The window shows three parts:
 
-If a row repeats an old date, hour and route, the new number is used. Old rows are never removed.
-
-This needs `GITHUB_TRAINING_TOKEN` in the Vercel settings (see `.env.example`).
-
-Without the website: add `ets_2027.csv` to `ml/dataset` on GitHub. Training starts by itself.
-
-The first line of every file must be `date,time,origin,destination,ridership`. Each file must be smaller than 100 MB (25 MB when uploaded in the browser; use Git for bigger files).
-
-To train again without a new file: **Actions > Train model > Run workflow**.
-
-If a file has many bad rows, or training fails, nothing is saved and the website keeps the old model.
-
-## What happens during training
-
-| Step | File | Result |
+| Part | Code | Result |
 |---|---|---|
-| Add uploads | `ml/train/merge_uploads.py` | rows from `ml/uploads` added to `ets_YYYY.csv` |
-| 1. Clean the data | `ml/train/clean_data.py` | `ets_cleaned.csv` (not saved on GitHub), `cleaning_summary.csv` |
-| 2. Train and test | `ml/train/train.py`, `ml/train/fast_forest.py` | the model files and scores below |
-| 3. Try one prediction | `ml/predict.py` | stops if the new model does not work |
-| 4. Save | `.github/workflows/train.yml` | a new commit |
+| 1. Cleaning | `ml/train/clean_data.py` | `ml/output/ets_cleaned.csv`, `cleaning_summary.csv` |
+| 2. Training | `ml/train/train.py`, `fast_forest.py`, `export_forest.py`, `build_route_facts.py` | the model and its scores |
+| 3. Result | `ml/train/make_model.py` | `ml/output/ets_model.zip` |
+
+4. On the website, log in as admin, open **Data & Model** and upload `ets_model.zip`.
+5. The website uses the new model after about 1 to 2 minutes.
+
+If a file has many bad rows, or training fails, no `ets_model.zip` is made and the website keeps the old model.
+
+## Add historical data
+
+On the website, open **Data & Model** and upload CSV files. The first line must be `date,time,origin,destination,ridership`.
+Rows from 2027 go to `ets_2027.csv`. Old rows stay. If a row repeats an old date, hour and route, the new number is used.
+The predictions change only after a new model is trained and uploaded.
+
+Uploading needs `GITHUB_TRAINING_TOKEN` in the Vercel settings (see `.env.example`).
 
 ## Files the website uses
 
@@ -44,15 +38,6 @@ If a file has many bad rows, or training fails, nothing is saved and the website
 - `model_metadata.json` - scores shown on the admin page
 - `ml/output/predictions_by_date.csv` - actual and predicted passengers for each date; the admin can download it
 - `src/data/routeFacts.json` - recent train hours and popular routes, made by `ml/train/build_route_facts.py`
-
-## Train on your own computer (optional)
-
-```powershell
-cd "C:\Users\nnisr\Downloads\FYP 2\FYP\ETSYSTEM"
-python -m pip install -r ml/requirements.txt
-python ml/train/clean_data.py
-python ml/train/train.py ml/output/ets_cleaned.csv
-```
 
 ## Data separation
 - Historical ridership: `ml/dataset/ets_YYYY.csv`. Changed only by admin uploads, never by searches or predictions.

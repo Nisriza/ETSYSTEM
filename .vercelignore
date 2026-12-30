@@ -27,4 +27,4 @@ ml/train
 train
 historical
 *.csv
-ml/uploads
+TRAIN_MODEL.bat

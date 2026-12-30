@@ -10,14 +10,13 @@ import path from 'path';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { gunzipSync } from 'zlib';
+import { gunzipSync, gzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
-import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH, DATASET_DIR, OUTPUT_DIR } from './src/lib/predictor.ts';
-import {
-  getGithubMetrics, getGithubTrainingStatus, getPredictionsCsv, getPreviewText, getTrainingFiles, isGithubConnected, removeUploads, saveUpload,
-  startGithubTraining, stopGithubTraining, type TrainingFile,
-} from './src/lib/githubTraining.ts';
+import { predictRidership, getModelMetrics, getDailyPredictions } from './src/lib/predictor.ts';
+import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
+import { addRows, getDataFiles, getPreviewText, isDataFile, readDataFile } from './src/lib/historicalData.ts';
+import { PackageError, readModelPackage } from './src/lib/modelPackage.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
 import { holidayYear, malaysiaToday } from './src/lib/holidayYear.ts';
@@ -2178,49 +2177,39 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 });
 
 // ==========================================
-// ML ADMIN ACTIONS
+// HISTORICAL DATA AND PREDICTION MODEL (admin)
 // ------------------------------------------
-// With GITHUB_TRAINING_TOKEN set, uploads are saved on GitHub and the model is
-// trained there (src/lib/githubTraining.ts). Without it they use this
-// computer's files, which is not possible on Vercel (read-only filesystem).
+// The admin adds historical data here, trains on a laptop (TRAIN_MODEL.bat) and
+// uploads the result. The files are kept on GitHub (src/lib/projectFiles.ts).
 // ==========================================
-const isHosted = () => Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-
-function hostedMlDisabled(res: any): boolean {
-  if (!isHosted()) return false;
+function savingDisabled(res: any): boolean {
+  if (canSave()) return false;
   res.status(501).json({
-    error:
-      'This is not available on the website. ' +
-      'For upload and retraining, connect GitHub first: add GITHUB_TRAINING_TOKEN in the Vercel settings.',
-    error_bm:
-      'Fungsi ini tidak tersedia di laman web. ' +
-      'Untuk muat naik dan latihan semula, sambungkan GitHub dahulu: tambah GITHUB_TRAINING_TOKEN dalam tetapan Vercel.',
+    error: 'Upload is not available yet. Add GITHUB_TRAINING_TOKEN in the Vercel settings, then redeploy.',
+    error_bm: 'Muat naik belum boleh digunakan. Tambah GITHUB_TRAINING_TOKEN dalam tetapan Vercel, kemudian redeploy.',
   });
   return true;
 }
 
 const upload = multer({ storage: multer.memoryStorage() });
-const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
-
-// Everything the model can train on: yearly files plus admin uploads.
-async function listDataFiles(): Promise<TrainingFile[]> {
-  if (isGithubConnected() || isHosted()) return getTrainingFiles();
-  const uploads = new Set(listUploadedDatasets());
-  return listTrainingDatasets().map((name) => ({
-    name,
-    rows: Math.max(0, fs.readFileSync(path.resolve(DATASET_DIR, name), 'utf8').trim().split('\n').length - 1),
-    used: false,
-    waiting: uploads.has(name),
-  }));
-}
 
 app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    const files = await listDataFiles();
-    // Upload and retraining on the website need the GitHub token.
-    res.json({ exists: files.length > 0, files, connected: isGithubConnected() || !isHosted() });
+    res.json({ files: await getDataFiles(), connected: canSave() });
   } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to read the dataset files.' }); }
+});
+
+app.get('/api/admin/dataset/file/:name', authenticateToken, async (req: any, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (!isDataFile(req.params.name)) return res.status(404).json({ error: 'File not found.' });
+  try {
+    const content = await readDataFile(req.params.name);
+    if (!content) return res.status(404).json({ error: 'File not found.' });
+    // Compressed, because Vercel sends at most 4.5 MB. The page unpacks it.
+    res.setHeader('Content-Type', 'application/gzip');
+    res.send(gzipSync(content, { level: 9 }));
+  } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to download the file.' }); }
 });
 
 /** YYYY-MM-DD, or day-first D/M/YYYY and D-M-YYYY, to YYYY-MM-DD. */
@@ -2236,7 +2225,7 @@ function uploadDateToIso(text: string): string | null {
 
 app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (!isGithubConnected() && hostedMlDisabled(res)) return;
+  if (savingDisabled(res)) return;
   try {
     if (!req.file) return res.status(400).json({ error: 'No CSV file uploaded.' });
     // The page compresses the file, because Vercel accepts at most 4.5 MB.
@@ -2282,23 +2271,10 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
       return res.status(400).json({ error: 'No usable rows found. Dates must look like 2026-10-01 or 1/10/2026, and times like 08:00.' });
     }
     // Only checked rows are saved, so a bad row can never reach the model.
-    const content = ['date,time,origin,destination,ridership_count', ...validRowsArr].join('\n') + '\n';
-
     const totalRows = dataLines.filter((l: string) => l.trim()).length;
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    let fileName = `ets_historical_${timestamp}.csv`;
-
-    if (isGithubConnected()) {
-      fileName = await saveUpload(content, [...new Set(validRowsArr.map((l) => l.slice(0, 4)))].sort());
-    } else {
-      const trainDir = DATASET_DIR;
-      const historicalDir = path.resolve(process.cwd(), 'historical');
-      if (!fs.existsSync(historicalDir)) fs.mkdirSync(historicalDir, { recursive: true });
-      if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
-
-      fs.writeFileSync(path.resolve(trainDir, fileName), content, 'utf8');
-      fs.writeFileSync(path.resolve(historicalDir, fileName), content, 'utf8');
-    }
+    const files = await addRows(validRowsArr);
+    const fileName = files.join(', ');
+    const content = validRowsArr.join('\n');
 
     const checksum = createHash('sha256').update(content).digest('hex');
 
@@ -2319,40 +2295,14 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
       console.warn('DatasetVersions insert failed (table may not exist yet):', (e as any)?.message);
     }
 
-    const meta = { fileName, uploadDate: new Date().toISOString(), rowCount: totalRows, validRows, rejectedRows, versionId };
-    if (!isGithubConnected()) fs.writeFileSync(DATASET_META_PATH, JSON.stringify(meta, null, 2));
-
-    res.json({ success: true, fileName, totalRows, validRows, rejectedRows, versionId, checksum });
+    res.json({ success: true, files, totalRows, validRows, rejectedRows, versionId, checksum });
   } catch (error: any) { res.status(500).json({ error: error.message || 'Failed to upload dataset.' }); }
-});
-
-app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (!isGithubConnected() && hostedMlDisabled(res)) return;
-  try {
-    if (isGithubConnected()) {
-      return res.json({ success: true, removed: await removeUploads(), message: 'Uploaded files removed.' });
-    }
-    // Only admin uploads are removed. The original yearly files (ets_YYYY.csv)
-    // stay, and historical/ keeps a backup copy of every upload.
-    const trainDir = DATASET_DIR;
-    const uploads = listUploadedDatasets();
-    uploads.forEach(f => fs.unlinkSync(path.resolve(trainDir, f)));
-    if (fs.existsSync(DATASET_META_PATH)) fs.unlinkSync(DATASET_META_PATH);
-    res.json({ success: true, removed: uploads.length, message: 'Uploaded files removed.' });
-  } catch { res.status(500).json({ error: 'Failed to clear dataset.' }); }
 });
 
 app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    let content: string | null;
-    if (isGithubConnected()) {
-      content = await getPreviewText();
-    } else {
-      const [first] = listTrainingDatasets();
-      content = first ? fs.readFileSync(path.resolve(DATASET_DIR, first), 'utf8') : null;
-    }
+    const content = await getPreviewText();
     if (!content) return res.json({ exists: false, rows: [], headers: [] });
     const lines = content.trim().split('\n');
     const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
@@ -2369,159 +2319,66 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
 
 
 // MODEL MANAGEMENT
+const latestMetrics = async () => {
+  const text = await readFile('model_metadata.json');
+  return text ? JSON.parse(text.toString('utf8')) : null;
+};
+
 app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  try {
-    // Newest scores from GitHub; the file in this deployment is the backup.
-    const latest = isGithubConnected() ? await getGithubMetrics().catch(() => null) : null;
-    res.json(latest ?? getModelMetrics());
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to access model accuracy records.' });
-  }
+  // Newest scores from GitHub; the file in this deployment is the backup.
+  const running = getModelMetrics();
+  const latest = await latestMetrics().catch(() => null) ?? running;
+  // live = false: saved, but Vercel has not deployed it yet.
+  res.json({ ...latest, live: latest.trainedAt === running.trainedAt });
 });
 
-// Body: { files: ['ets_2026.csv', ...] }. Without it, every file is used.
-app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) => {
+// The page sends ets_model.zip in parts, because Vercel accepts at most 4.5 MB.
+app.post('/api/admin/model/part', authenticateToken, upload.single('part'), async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (!isGithubConnected() && hostedMlDisabled(res)) return;
+  if (savingDisabled(res)) return;
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
   try {
-    const available = (await listDataFiles()).map((f) => f.name);
-    if (!available.length) return res.status(400).json({ error: 'No training dataset found. Upload a CSV file first.' });
-    const files: unknown = req.body?.files ?? available;
-    if (!Array.isArray(files) || !files.length || !files.every((f) => available.includes(f))) {
-      return res.status(400).json({ error: 'Choose at least one file from the list. Refresh the page if a file is missing.' });
-    }
-    if (isGithubConnected()) {
-      if (!(await startGithubTraining(files))) return res.status(409).json({ error: 'Training already in progress.' });
-    } else {
-      if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
-      startTraining(files);
-    }
-    res.json({ success: true, message: 'Training started.' });
+    res.json({ id: await savePart(req.file.buffer) });
+  } catch (error: any) { res.status(502).json({ error: error.message || 'Upload failed.' }); }
+});
+
+// Body: { parts: ids in order }. The old model stays when the file is not good.
+app.post('/api/admin/model/upload', authenticateToken, async (req: any, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (savingDisabled(res)) return;
+  const parts: unknown = req.body?.parts;
+  if (!Array.isArray(parts) || !parts.length || parts.length > 40 || !parts.every((id) => /^[0-9a-f]{40}$/.test(id))) {
+    return res.status(400).json({ error: 'No file uploaded.' });
+  }
+  try {
+    const { files, metrics } = readModelPackage(await readParts(parts));
+    await saveFiles(`Update the prediction model (trained ${String(metrics.trainedAt).slice(0, 10)})`, files);
+    res.json({ success: true, metrics });
   } catch (error: any) {
-    console.error('Failed to start training:', error);
-    res.status(502).json({ error: error.message || 'Failed to start training.' });
+    console.error('Model upload failed:', error?.message || error);
+    res.status(error instanceof PackageError ? 400 : 502).json({ error: error.message || 'Upload failed.', error_bm: error.messageBm });
   }
 });
 
-app.post('/api/admin/model/stop', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (!isGithubConnected()) return res.status(501).json({ error: 'Only training on GitHub can be stopped here.' });
-  try {
-    await stopGithubTraining();
-    res.json({ success: true });
-  } catch (error: any) {
-    res.status(502).json({ error: error.message });
-  }
-});
-
-app.get('/api/admin/model/status', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (isGithubConnected()) {
-    try {
-      return res.json(await getGithubTrainingStatus());
-    } catch (error: any) {
-      return res.status(502).json({ error: error.message });
-    }
-  }
-  res.json({
-    isTraining: trainingState.isTraining,
-    algorithm: trainingState.algorithm,
-    error: trainingState.error,
-    progress: trainingState.progress,
-    logs: trainingState.logs,
-  });
-});
-
-app.post('/api/admin/model/reset', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
-  try {
-    const updatedMetrics = resetModel();
-    res.json({ success: true, metrics: updatedMetrics });
-  } catch (error) {
-    console.error('Reset model failed:', error);
-    res.status(500).json({ error: 'Failed to wipe ML pipeline state.' });
-  }
-});
-
-app.get('/api/admin/model/download', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
-  try {
-    const metrics = getModelMetrics();
-    if (!metrics.totalRecords || metrics.totalRecords === 0) {
-      return res.status(404).json({ error: 'No trained model found. Run training first.' });
-    }
-    const report = getTrainingReport();
-    const fileName = `ets_training_report_${new Date().toISOString().slice(0, 10)}.txt`;
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    res.send(report);
-  } catch (error: any) {
-    console.error('Download report error:', error?.message || error);
-    res.status(500).json({ error: 'Failed to generate report.' });
-  }
-});
-
-app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
-  try {
-    const mlDir = OUTPUT_DIR;
-    const plainPath = path.join(mlDir, 'model.pkl');
-    const gzipPath = path.join(mlDir, 'model.pkl.gz');
-
-    if (fs.existsSync(plainPath)) {
-      return res.download(plainPath, 'ets_ridership_model.pkl');
-    }
-    if (!fs.existsSync(gzipPath)) {
-      return res.status(404).json({ error: 'No trained model file (.pkl) found. Run training first.' });
-    }
-
-    // The committed model is gzip-compressed to stay under Vercel's upload
-    // limit. Inflate it so the browser still receives a normal .pkl file.
-    const pkl = gunzipSync(fs.readFileSync(gzipPath));
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename="ets_ridership_model.pkl"');
-    return res.send(pkl);
-  } catch (error: any) {
-    console.error('Download model error:', error?.message || error);
-    res.status(500).json({ error: 'Failed to download model.' });
-  }
-});
-
-// PER-DATE DEMAND FORECAST — rewritten on every training run by ml/train/train.py
+// Actual and predicted passengers for each date, made by ml/train/train.py
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (!isGithubConnected() && hostedMlDisabled(res)) return;
   try {
-    if (isGithubConnected()) {
-      const csv = await getPredictionsCsv();
-      if (!csv) return res.status(404).json({ error: 'No per-date prediction file yet. Run training first.' });
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="ets_predictions_by_date.csv"');
-      return res.send(csv);
-    }
-    if (!fs.existsSync(PREDICTIONS_CSV_PATH)) {
-      return res.status(404).json({ error: 'No per-date prediction file yet. Run training first.' });
-    }
-    res.download(PREDICTIONS_CSV_PATH, 'ets_predictions_by_date.csv');
-  } catch (error: any) {
-    console.error('Download per-date predictions error:', error?.message || error);
-    res.status(500).json({ error: 'Failed to download per-date predictions.' });
-  }
+    const csv = await readFile('ml/output/predictions_by_date.csv');
+    if (!csv) return res.status(404).json({ error: 'No predictions yet. Upload a model first.' });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ets_predictions_by_date.csv"');
+    res.send(csv);
+  } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to download the predictions.' }); }
 });
 
 app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    const github = isGithubConnected();
-    const csv = github ? await getPredictionsCsv() : undefined;
-    if (csv === null || (!github && !fs.existsSync(PREDICTIONS_CSV_PATH))) {
-      return res.json({ exists: false, rows: [] });
-    }
-    const daily = (github ? await getGithubMetrics() : getModelMetrics())?.daily;
+    const csv = (await readFile('ml/output/predictions_by_date.csv'))?.toString('utf8');
+    if (!csv) return res.json({ exists: false, rows: [] });
+    const daily = (await latestMetrics())?.daily;
     res.json({
       exists: true,
       generatedAt: daily?.generatedAt ?? null,

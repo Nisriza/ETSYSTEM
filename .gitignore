@@ -42,3 +42,6 @@ ml/output/train_progress.json
 .agents/
 historical/
 test_dataset.csv
+
+# Made by TRAIN_MODEL.bat, then uploaded on the admin page
+ml/output/ets_model.zip

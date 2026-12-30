@@ -106,13 +106,13 @@ const ADMIN: Record<TutorialLang, TutorialStep[]> = {
     },
     {
       targetId: 'admin-dataset-tab',
-      title: 'Dataset management',
-      body: 'Upload historical ridership CSV files and inspect the current dataset.',
+      title: 'Data and model',
+      body: 'See, download and add the historical data used for training.',
     },
     {
       targetId: 'model-management-panel',
       title: 'Model management',
-      body: 'Retrain the Random Forest model and view its accuracy metrics.',
+      body: 'Upload the model trained on your laptop and see its accuracy.',
     },
   ],
   bm: [
@@ -123,13 +123,13 @@ const ADMIN: Record<TutorialLang, TutorialStep[]> = {
     },
     {
       targetId: 'admin-dataset-tab',
-      title: 'Pengurusan set data',
-      body: 'Muat naik fail CSV jumlah penumpang sejarah dan semak set data semasa.',
+      title: 'Data dan model',
+      body: 'Lihat, muat turun dan tambah data historical untuk latihan.',
     },
     {
       targetId: 'model-management-panel',
       title: 'Pengurusan model',
-      body: 'Latih semula model Random Forest dan lihat metrik ketepatannya.',
+      body: 'Muat naik model yang dilatih di laptop dan lihat ketepatannya.',
     },
   ],
 };

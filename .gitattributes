@@ -5,3 +5,5 @@
 #
 # The pickled scikit-learn models (ml/output/model.pkl, ml/output/model.pkl.gz) are local-only
 # and intentionally ignored.
+
+*.bat text eol=crlf

@@ -19,7 +19,7 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 | Malaysian public holidays | Public holidays synced from Google's official "Holidays in Malaysia" calendar, admin-managed state holidays, and a public iCalendar feed |
 | Saved trips & feedback | Passenger saved trips and crowd-level feedback |
 | Operator reports | Monthly report generation and CSV export |
-| Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, dataset upload/validation, model retrain/reset/download |
+| Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, historical data upload/download, prediction model upload (trained on a laptop with `TRAIN_MODEL.bat`) |
 | AI assistant | Optional floating assistant powered by Google Gemini (disabled when `GEMINI_API_KEY` is empty) |
 | PWA | Installable app: manifest, generated service worker, offline app shell, install/open control with platform-aware instructions |
 | Auth | Username/password, guest access, and **Google sign-in via Supabase**; language-aware tutorial on first login |
