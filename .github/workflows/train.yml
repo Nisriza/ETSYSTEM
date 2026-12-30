@@ -1,8 +1,9 @@
 # Trains the model on GitHub's computer and saves it in this repository.
 # Vercel then deploys the new commit, so the website uses the new model.
 #
-# Starts by itself when a yearly file (ml/train/ets_YYYY.csv) is added or
-# changed, or by hand: Actions > Train model > Run workflow.
+# Starts when the admin presses "Retrain Model" on the website, when a yearly
+# file (ml/train/ets_YYYY.csv) is changed on GitHub, or by hand:
+# Actions > Train model > Run workflow.
 name: Train model
 
 on:
@@ -35,6 +36,9 @@ jobs:
       - name: Install Python packages
         run: pip install -r ml/requirements.txt
 
+      - name: Add uploaded files to the yearly files
+        run: python ml/train/merge_uploads.py
+
       - name: Step 1 - Clean the data
         run: python ml/train/clean_data.py
 
@@ -61,8 +65,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add model_metadata.json ml/model_forest.bin.gz ml/model_columns.json \
-            ml/route_coverage.json ml/train/cleaning_summary.csv src/data/routeFacts.json
+          git add -A ml model_metadata.json src/data/routeFacts.json
           git commit -m "Update model with the latest training data"
           git pull --rebase origin main
           git push origin HEAD:main

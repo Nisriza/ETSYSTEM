@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
@@ -7,6 +7,7 @@ import {
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import { gzipFile } from '../lib/gzipFile.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
@@ -124,6 +125,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     }
     if (activeSubTab === 'holidays') fetchHolidays();
     if (activeSubTab === 'model') {
+      resumeTraining();
       fetchModelMetrics();
       fetchDailySummary();
       apiFetch('/api/admin/dataset', { headers: { 'Authorization': `Bearer ${token}` } })
@@ -606,6 +608,78 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     }
   };
 
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopWatching = () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = null;
+  };
+  useEffect(() => stopWatching, []);
+
+  const watchTraining = () => {
+    stopWatching();
+    // Ask for the real progress until training ends
+    pollRef.current = setInterval(async () => {
+      try {
+        const statusRes = await apiFetch('/api/admin/model/status', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!statusRes.ok) return;
+        const status = await statusRes.json();
+
+        // Update progress bar and logs from real data
+        setTrainProgress(status.progress);
+        if (status.logs && status.logs.length > 0) {
+          setTrainLogs(status.logs);
+        }
+
+        if (status.isTraining) return;
+
+        stopWatching();
+
+        if (status.error) {
+          setTrainLogs(prev => [...prev, `Latihan gagal: ${status.error}`]);
+          setTrainProgress(0);
+          setTrainingModel(false);
+          alert(`Latihan gagal: ${status.error}`);
+          return;
+        }
+
+        // Training completed successfully
+        const metricsRes = await apiFetch('/api/admin/model', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const metrics = await metricsRes.json();
+        setModelMetrics(metrics);
+        fetchDailySummary();
+
+        setTrainLogs(prev => [
+          ...prev,
+          `Latihan selesai${metrics.processingTime ? ` (${metrics.processingTime}s berlalu)` : ''}`,
+          'Model sedia',
+        ]);
+        setTrainProgress(100);
+        showToast('Latihan selesai.');
+        setTrainingModel(false);
+      } catch (e) {
+        // Ignore polling errors
+      }
+    }, 5000);
+  };
+
+  // Training may have been started earlier, or from GitHub.
+  const resumeTraining = async () => {
+    if (pollRef.current) return;
+    try {
+      const res = await apiFetch('/api/admin/model/status', { headers: { 'Authorization': `Bearer ${token}` } });
+      const status = res.ok ? await res.json() : null;
+      if (!status?.isTraining || pollRef.current) return;
+      setTrainingModel(true);
+      setTrainProgress(status.progress);
+      setTrainLogs(status.logs);
+      watchTraining();
+    } catch {}
+  };
+
   const triggerRetrain = async () => {
     setTrainingModel(true);
     setTrainLogs(['Memulakan latihan...']);
@@ -627,52 +701,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         return;
       }
 
-      // Poll for real progress from the Python process
-      const pollInterval = setInterval(async () => {
-        try {
-          const statusRes = await apiFetch('/api/admin/model/status', {
-            headers: { 'Authorization': `Bearer ${token}` }
-          });
-          const status = await statusRes.json();
-
-          // Update progress bar and logs from real data
-          setTrainProgress(status.progress);
-          if (status.logs && status.logs.length > 0) {
-            setTrainLogs(status.logs);
-          }
-
-          if (status.isTraining) return;
-
-          clearInterval(pollInterval);
-
-          if (status.error) {
-            setTrainLogs(prev => [...prev, `Latihan gagal: ${status.error}`]);
-            setTrainProgress(0);
-            setTrainingModel(false);
-            alert(`Latihan gagal: ${status.error}`);
-            return;
-          }
-
-          // Training completed successfully
-          const metricsRes = await apiFetch('/api/admin/model', {
-            headers: { 'Authorization': `Bearer ${token}` }
-          });
-          const metrics = await metricsRes.json();
-          setModelMetrics(metrics);
-          fetchDailySummary();
-
-          setTrainLogs(prev => [
-            ...prev,
-            `Latihan selesai${metrics.processingTime ? ` (${metrics.processingTime}s berlalu)` : ''}`,
-            'Model sedia',
-          ]);
-          setTrainProgress(100);
-          showToast('Latihan selesai.');
-          setTrainingModel(false);
-        } catch (e) {
-          // Ignore polling errors
-        }
-      }, 2000);
+      watchTraining();
     } catch (e) {
       console.error(e);
       setTrainingModel(false);
@@ -817,7 +846,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     setUploadingCsv(true);
     try {
       const formData = new FormData();
-      formData.append('csv', csvFile);
+      formData.append('csv', await gzipFile(csvFile), `${csvFile.name}.gz`);
       const res = await apiFetch('/api/admin/dataset/upload', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
@@ -1896,17 +1925,11 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   {'Latih Semula Model'}
                 </button>
 
-                <a
-                  href="https://github.com/Nisriza/ETSYSTEM/actions/workflows/train.yml"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg"
-                >
-                  <UploadCloud className="h-4 w-4" />
-                  {'Latih Semula di GitHub'}
-                </a>
                 <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
-                  {'Untuk kemas kini laman web, tambah fail ets_TAHUN.csv baharu ke ml/train di GitHub. Latihan bermula sendiri.'}
+                  {'Latihan berjalan di GitHub dan mengambil sedikit masa. Anda boleh tutup halaman ini. Laman web guna model baharu beberapa minit selepas latihan selesai.'}{' '}
+                  <a href="https://github.com/Nisriza/ETSYSTEM/actions/workflows/train.yml" target="_blank" rel="noreferrer" className="underline">
+                    {'Lihat latihan di GitHub'}
+                  </a>
                 </p>
 
                 <button

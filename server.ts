@@ -14,6 +14,9 @@ import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
+import {
+  getDataset, getGithubMetrics, getGithubTrainingStatus, getPreviewText, isGithubConnected, removeUploads, saveUpload, startGithubTraining,
+} from './src/lib/githubTraining.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
 import { holidayYear, malaysiaToday } from './src/lib/holidayYear.ts';
@@ -2174,28 +2177,26 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 });
 
 // ==========================================
-// ML ADMIN ACTIONS — local filesystem only
+// ML ADMIN ACTIONS
 // ------------------------------------------
-// Vercel functions have a read-only filesystem (only /tmp is writable), so
-// uploads, retraining and model downloads are disabled there with an
-// actionable message. They keep working in `npm run dev` for demos.
+// With GITHUB_TRAINING_TOKEN set, uploads are saved on GitHub and the model is
+// trained there (src/lib/githubTraining.ts). Without it they use this
+// computer's files, which is not possible on Vercel (read-only filesystem).
 // ==========================================
 function hostedMlDisabled(res: any): boolean {
   if (!process.env.VERCEL && !process.env.VERCEL_ENV) return false;
   res.status(501).json({
     error:
-      'Dataset upload, retraining and model downloads are available only when running locally. ' +
-      'The hosted demo uses the bundled pre-trained model.',
+      'This is not available on the website. ' +
+      'For upload and retraining, connect GitHub first: add GITHUB_TRAINING_TOKEN in the Vercel settings.',
     error_bm:
-      'Muat naik dataset, latihan semula dan muat turun model hanya tersedia secara tempatan. ' +
-      'Versi hosting menggunakan model terlatih yang disertakan.',
+      'Fungsi ini tidak tersedia di laman web. ' +
+      'Untuk muat naik dan latihan semula, sambungkan GitHub dahulu: tambah GITHUB_TRAINING_TOKEN dalam tetapan Vercel.',
   });
   return true;
 }
 
-const upload = process.env.VERCEL || process.env.VERCEL_ENV
-  ? multer({ storage: multer.memoryStorage() })
-  : multer({ dest: path.resolve(process.cwd(), 'ml', 'train') });
+const upload = multer({ storage: multer.memoryStorage() });
 const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
 
 // Everything the model trains on: yearly files plus admin uploads.
@@ -2215,6 +2216,7 @@ function getTrainingDatasets(): { files: string[]; totalRows: number } {
 app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
+    if (isGithubConnected()) return res.json(await getDataset());
     const { files, totalRows } = getTrainingDatasets();
     if (files.length === 0) {
       return res.json({ exists: false, fileName: null, totalRows: 0, uploadedFiles: 0 });
@@ -2239,19 +2241,21 @@ function uploadDateToIso(text: string): string | null {
 
 app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
+  if (!isGithubConnected() && hostedMlDisabled(res)) return;
   try {
     if (!req.file) return res.status(400).json({ error: 'No CSV file uploaded.' });
-    const tempPath = req.file.path;
-    const lines = fs.readFileSync(tempPath, 'utf8').trim().split('\n');
-    if (lines.length < 2) { fs.unlinkSync(tempPath); return res.status(400).json({ error: 'CSV must have a header row and at least one data row.' }); }
+    // The page compresses the file, because Vercel accepts at most 4.5 MB.
+    const sent: Buffer = req.file.buffer;
+    const isGzip = sent[0] === 0x1f && sent[1] === 0x8b;
+    const text = (isGzip ? gunzipSync(sent, { maxOutputLength: 200 * 1024 * 1024 }) : sent).toString('utf8');
+    const lines = text.replace(/^\uFEFF/, '').trim().split('\n');
+    if (lines.length < 2) { return res.status(400).json({ error: 'CSV must have a header row and at least one data row.' }); }
 
     const header = lines[0].split(',').map((h: string) => h.trim().replace(/^"|"$/g, '').toLowerCase());
     const expected = ['date', 'time', 'origin', 'destination', 'ridership_count'];
     const altExpected = ['date', 'time', 'origin', 'destination', 'ridership'];
     const headerOk = expected.every((h, i) => header[i] === h) || altExpected.every((h, i) => header[i] === h);
     if (!headerOk) {
-      fs.unlinkSync(tempPath);
       return res.status(400).json({ error: 'CSV header must be: date,time,origin,destination,ridership_count' });
     }
 
@@ -2280,7 +2284,6 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     }
 
     if (validRows === 0) {
-      fs.unlinkSync(tempPath);
       return res.status(400).json({ error: 'No usable rows found. Dates must look like 2026-10-01 or 1/10/2026, and times like 08:00.' });
     }
     // Only checked rows are saved, so a bad row can never reach the model.
@@ -2288,16 +2291,19 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
 
     const totalRows = dataLines.filter((l: string) => l.trim()).length;
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const fileName = `ets_historical_${timestamp}.csv`;
+    let fileName = `ets_historical_${timestamp}.csv`;
 
-    const trainDir = path.resolve(process.cwd(), 'ml', 'train');
-    const historicalDir = path.resolve(process.cwd(), 'historical');
-    if (!fs.existsSync(historicalDir)) fs.mkdirSync(historicalDir, { recursive: true });
-    if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
+    if (isGithubConnected()) {
+      fileName = await saveUpload(content);
+    } else {
+      const trainDir = path.resolve(process.cwd(), 'ml', 'train');
+      const historicalDir = path.resolve(process.cwd(), 'historical');
+      if (!fs.existsSync(historicalDir)) fs.mkdirSync(historicalDir, { recursive: true });
+      if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
 
-    fs.writeFileSync(path.resolve(trainDir, fileName), content, 'utf8');
-    fs.writeFileSync(path.resolve(historicalDir, fileName), content, 'utf8');
-    fs.unlinkSync(tempPath);
+      fs.writeFileSync(path.resolve(trainDir, fileName), content, 'utf8');
+      fs.writeFileSync(path.resolve(historicalDir, fileName), content, 'utf8');
+    }
 
     const checksum = createHash('sha256').update(content).digest('hex');
 
@@ -2311,7 +2317,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
       const r = await db.run(
         `INSERT INTO DatasetVersions (file_name, original_file_name, uploaded_by, row_count, valid_rows, rejected_rows, status, source_period_start, source_period_end, checksum, notes)
          VALUES (?, ?, ?, ?, ?, ?, 'validated', ?, ?, ?, ?)`,
-        [fileName, req.file.originalname || fileName, req.user.id, totalRows, validRows, rejectedRows, sourceStart, sourceEnd, checksum, 'Uploaded via admin dashboard.']
+        [fileName, req.file.originalname?.replace(/\.gz$/, '') || fileName, req.user.id, totalRows, validRows, rejectedRows, sourceStart, sourceEnd, checksum, 'Uploaded via admin dashboard.']
       );
       versionId = r.lastID ?? null;
     } catch (e) {
@@ -2319,7 +2325,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     }
 
     const meta = { fileName, uploadDate: new Date().toISOString(), rowCount: totalRows, validRows, rejectedRows, versionId };
-    fs.writeFileSync(DATASET_META_PATH, JSON.stringify(meta, null, 2));
+    if (!isGithubConnected()) fs.writeFileSync(DATASET_META_PATH, JSON.stringify(meta, null, 2));
 
     res.json({ success: true, fileName, totalRows, validRows, rejectedRows, versionId, checksum });
   } catch (error: any) { res.status(500).json({ error: error.message || 'Failed to upload dataset.' }); }
@@ -2327,8 +2333,11 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
 
 app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
+  if (!isGithubConnected() && hostedMlDisabled(res)) return;
   try {
+    if (isGithubConnected()) {
+      return res.json({ success: true, removed: await removeUploads(), message: 'Uploaded files removed.' });
+    }
     // Only admin uploads are removed. The original yearly files (ets_YYYY.csv)
     // stay, and historical/ keeps a backup copy of every upload.
     const trainDir = path.resolve(process.cwd(), 'ml', 'train');
@@ -2342,11 +2351,16 @@ app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) =>
 app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    const { files, totalRows } = getTrainingDatasets();
-    if (files.length === 0) return res.json({ exists: false, rows: [], headers: [] });
-    const csvPath = path.resolve(process.cwd(), 'ml', 'train', files[0]);
-    if (!fs.existsSync(csvPath)) return res.json({ exists: false, rows: [], headers: [] });
-    const content = fs.readFileSync(csvPath, 'utf8');
+    let content: string | null;
+    let totalRows = 0;
+    if (isGithubConnected()) {
+      content = await getPreviewText();
+    } else {
+      const local = getTrainingDatasets();
+      totalRows = local.totalRows;
+      content = local.files.length ? fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', local.files[0]), 'utf8') : null;
+    }
+    if (!content) return res.json({ exists: false, rows: [], headers: [] });
     const lines = content.trim().split('\n');
     const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
     const dataRows = lines.slice(1, 51).map(line => {
@@ -2365,7 +2379,9 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
 app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    res.json(getModelMetrics());
+    // Newest scores from GitHub; the file in this deployment is the backup.
+    const latest = isGithubConnected() ? await getGithubMetrics().catch(() => null) : null;
+    res.json(latest ?? getModelMetrics());
   } catch (error) {
     res.status(500).json({ error: 'Failed to access model accuracy records.' });
   }
@@ -2373,6 +2389,14 @@ app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
 
 app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (isGithubConnected()) {
+    try {
+      if (!(await startGithubTraining())) return res.status(409).json({ error: 'Training already in progress.' });
+      return res.json({ success: true, message: 'Training started on GitHub.' });
+    } catch (error: any) {
+      return res.status(502).json({ error: error.message });
+    }
+  }
   if (hostedMlDisabled(res)) return;
   if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
   const { files } = getTrainingDatasets();
@@ -2388,6 +2412,13 @@ app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) =>
 
 app.get('/api/admin/model/status', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (isGithubConnected()) {
+    try {
+      return res.json(await getGithubTrainingStatus());
+    } catch (error: any) {
+      return res.status(502).json({ error: error.message });
+    }
+  }
   res.json({
     isTraining: trainingState.isTraining,
     algorithm: trainingState.algorithm,

@@ -37,3 +37,10 @@ server.bundle.cjs.map
 
 # Made by ml/train/clean_data.py; over GitHub's 100 MB file limit
 ml/train/ets_cleaned.csv
+
+ml/train/train_progress.json
+
+# Kept on this computer only; the website and training do not use them
+.agents/
+historical/
+test_dataset.csv

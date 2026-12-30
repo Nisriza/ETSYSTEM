@@ -27,6 +27,16 @@ STATION_NAMES = {
 }
 
 
+def read_table(path):
+    table = pd.read_csv(path, dtype=str, encoding='utf-8-sig')
+    table.columns = table.columns.str.strip().str.lower()
+    table = table.rename(columns={'ridership_count': 'ridership'})
+    missing = [column for column in COLUMNS if column not in table.columns]
+    if missing:
+        sys.exit(f'{os.path.basename(path)}: missing columns {missing}. The first line must be: {",".join(COLUMNS)}')
+    return table[COLUMNS]
+
+
 def read_files():
     paths = sorted(glob.glob(os.path.join(TRAIN_DIR, 'ets_[0-9][0-9][0-9][0-9].csv')))
     if not paths:
@@ -34,18 +44,15 @@ def read_files():
     tables = []
     for path in paths:
         name = os.path.basename(path)
-        table = pd.read_csv(path, dtype=str, encoding='utf-8-sig')
-        table.columns = table.columns.str.strip().str.lower()
-        table = table.rename(columns={'ridership_count': 'ridership'})
-        missing = [column for column in COLUMNS if column not in table.columns]
-        if missing:
-            sys.exit(f'{name}: missing columns {missing}. The first line must be: {",".join(COLUMNS)}')
-        tables.append(table[COLUMNS].assign(file=name))
+        tables.append(read_table(path).assign(file=name))
     return pd.concat(tables, ignore_index=True)
 
 
-def clean(df):
-    """Return the clean rows and a summary for each file."""
+def clean(df, check_year=True):
+    """Return the clean rows and a summary for each file.
+
+    check_year: the year in every date must match the file name (ets_2026.csv).
+    """
     # 1. Extra spaces
     for column in COLUMNS:
         df[column] = df[column].str.strip()
@@ -63,7 +70,7 @@ def clean(df):
     ridership = pd.to_numeric(df['ridership'], errors='coerce')
     problems = {
         'missing_value': df[COLUMNS].fillna('').eq('').any(axis=1),
-        'wrong_date': date.isna() | (date.dt.year.astype('Int64').astype(str) != df['file'].str[4:8]),
+        'wrong_date': date.isna() | (check_year & (date.dt.year.astype('Int64').astype(str) != df['file'].str[4:8])),
         'wrong_time': ~hour.between(0, 23),
         'wrong_ridership': ridership.isna() | (ridership < 0) | (ridership % 1 != 0),
         'same_station': df['origin'] == df['destination'],
