@@ -1,4 +1,4 @@
-﻿"""Vercel Python function that runs the bundled ridership model.
+"""Vercel Python function that runs the bundled ridership model.
 
 Route: POST /api/predict
 
@@ -7,7 +7,7 @@ prediction moved into its own Python function.
 
 Vercel caps a Python function bundle at 225 MB. scikit-learn imports SciPy
 (~200 MB on Linux), so this function deliberately uses only the Python standard
-library: the RandomForest is exported by ``ml/train/export_forest.py`` to
+library: the RandomForest is exported by ``ml/train/part3_result.py`` to
 ``ml/output/model_forest.bin.gz`` and walked directly. Feature names live in
 ``ml/output/model_columns.json``. Cold start reads ~12 MB instead of a 143 MB pickle.
 """
@@ -148,7 +148,7 @@ def _is_supported(origin, destination, cols):
 
 
 def _parse_date(value):
-    """ISO (YYYY-MM-DD) or day-first (DD/MM/YYYY), matching ml/predict.py."""
+    """ISO (YYYY-MM-DD) or day-first (DD/MM/YYYY)."""
     text = str(value or '').strip()
     for fmt in ('%Y-%m-%d', '%d/%m/%Y'):
         try:
@@ -303,3 +303,12 @@ class handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # Keep Vercel logs focused on real errors.
         return
+
+
+if __name__ == '__main__':
+    # npm run dev calls: python api/predict.py '{"origin": ..., "destination": ...}'
+    request = json.loads(sys.argv[1])
+    try:
+        print(json.dumps(run_prediction(request)))
+    except Exception as exc:
+        print(json.dumps(_error_result(request, str(exc))))

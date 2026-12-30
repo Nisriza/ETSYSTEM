@@ -14,12 +14,11 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 | Ridership prediction | Passengers pick a real train (KTMB timetable for KL Sentral departures, usual train hours from recent data elsewhere) and get the expected number of passengers on that route from a Random Forest model. Routes without past data show "Not enough past data" and never a made-up number. Returns a demand level (Low → Very High) with an interactive explainer (crowd meter, per-level travel advice, "how is this predicted?") |
 | ETS network | Bilingual landing page with an interactive bubble map of all 46 ETS stops and their direct connections, the five ETS-only Perak stations (Batu Gajah, Kampar, Tapah Road, Sungkai, Slim River), direct connections and an "ETS vs other KTMB services" comparison |
 | Nearby attractions | Click any station in the search sidebar to list tourist attractions near it, sorted by proximity (curated `Destinations` + cached Gemini suggestions) |
-| Travel recommendations | Registered-user card on the passenger front page: restaurants, tourism, scenic views and night markets within 10 km of a station, nearest first; guests see a locked card and must log in |
 | Trip planning | Route availability check, holiday-aware recommendations (**upcoming holidays only**), "consider travelling on …" alternatives, KTMB booking link |
 | Malaysian public holidays | Public holidays synced from Google's official "Holidays in Malaysia" calendar, admin-managed state holidays, and a public iCalendar feed |
 | Saved trips & feedback | Passenger saved trips and crowd-level feedback |
 | Operator reports | Monthly report generation and CSV export |
-| Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, historical data upload/download, prediction model upload (trained on a laptop with `TRAIN_MODEL.bat`) |
+| Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, historical data upload/download, prediction model upload (trained on a laptop with `ml/START_TRAINING.py`) |
 | AI assistant | Optional floating assistant powered by Google Gemini (disabled when `GEMINI_API_KEY` is empty) |
 | PWA | Installable app: manifest, generated service worker, offline app shell, install/open control with platform-aware instructions |
 | Auth | Username/password, guest access, and **Google sign-in via Supabase**; language-aware tutorial on first login |
@@ -33,7 +32,7 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 - **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS 4, Recharts, lucide-react
 - **Backend:** Express 4 (`server.ts`), running on Node with `tsx`
 - **Database:** Supabase (PostgreSQL) through a thin SQL adapter (`src/db/sqlite.ts`, `exec_sql` RPC)
-- **ML:** Python 3 + scikit-learn (`ml/train/train.py`, `ml/predict.py`)
+- **ML:** Python 3 + scikit-learn (training: `ml/START_TRAINING.py`; predictions: `api/predict.py`)
 - **PWA:** `vite-plugin-pwa` (Workbox)
 - **Auth provider:** Supabase Auth (Google OAuth) bridged into the app's own sessions
 

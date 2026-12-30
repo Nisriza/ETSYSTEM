@@ -17,7 +17,7 @@ export interface DataFile {
 
 export async function getDataFiles(): Promise<DataFile[]> {
   const [names, summary] = await Promise.all([listNames(), readFile('ml/output/cleaning_summary.csv')]);
-  // One line per file, made by clean_data.py in the last training.
+  // One line per file, made by the last training.
   const [header = [], ...lines] = (summary?.toString('utf8') ?? '').trim().split(/\r?\n/).map((line) => line.split(','));
   const checked = new Map(lines.map((line) => [line[0], line]));
   return names.map((name) => {

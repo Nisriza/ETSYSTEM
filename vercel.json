@@ -11,7 +11,7 @@
     },
     "api/*.py": {
       "maxDuration": 60,
-      "excludeFiles": "{ml/train/**,ml/dataset/**,ml/output/*.csv,ml/output/*.pkl,ml/output/model.pkl.gz,ml/predict.py,ml/__pycache__/**,dist/**,public/**,node_modules/**}"
+      "excludeFiles": "{ml/START_TRAINING.py,ml/train/**,ml/dataset/**,ml/output/*.csv,ml/output/ets_model.zip,dist/**,public/**,node_modules/**}"
     }
   },
   "rewrites": [

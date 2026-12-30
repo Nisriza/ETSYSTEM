@@ -15,10 +15,7 @@ export interface DailyPredictionMetrics {
   holdoutR2: number;
   holdoutDates: number;
   generatedAt: string;
-  file: string;
-  model: string;
   thresholds: { lowMax: number; mediumMax: number; highMax: number };
-  levelMethod: string;
 }
 
 export interface ModelMetrics {
@@ -42,7 +39,7 @@ const defaultMetrics: ModelMetrics = {
   r2: 0,
   trainedAt: '',
   totalRecords: 0,
-  notes: "No model yet. Run TRAIN_MODEL.bat on your laptop, then upload ets_model.zip."
+  notes: "No model yet. Run ml/START_TRAINING.py on your laptop, then upload ets_model.zip."
 };
 
 export function getModelMetrics(): ModelMetrics {
@@ -67,7 +64,7 @@ export interface DailyPredictionRow {
 }
 
 /**
- * Reads the per-date prediction CSV written by `ml/train/train.py`.
+ * Reads the per-date prediction CSV made by the training.
  * `limit` returns only the most recent rows (the CSV is chronological).
  */
 export function getDailyPredictions(limit: number, csv: string): DailyPredictionRow[] {
@@ -95,7 +92,7 @@ export function getDailyPredictions(limit: number, csv: string): DailyPrediction
 
 /**
  * Runs a prediction for a route based on date, time, origin, and destination.
- * We invoke the local Python script `ml/predict.py` using Child Process.
+ * The model is read by api/predict.py.
  */
 export type DemandLevel = 'Low' | 'Medium' | 'High' | 'Very High';
 
@@ -140,7 +137,7 @@ export async function predictRidership(
 
   // 2. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
-  //    calls ml/predict.py directly.
+  //    runs api/predict.py directly.
   let prediction: number;
   let std = 0;
   try {
@@ -166,8 +163,11 @@ export async function predictRidership(
       if (!res.ok) throw new Error(`Predictor returned ${res.status}`);
       result = await res.json();
     } else {
-      const scriptPath = path.resolve(process.cwd(), 'ml', 'predict.py');
-      const { stdout } = await execFileAsync('python', [scriptPath, origin, destination, dateStr, timeStr, String(isHolidayFlag)]);
+      const scriptPath = path.resolve(process.cwd(), 'api', 'predict.py');
+      const { stdout } = await execFileAsync('python', [
+        scriptPath,
+        JSON.stringify({ origin, destination, date: dateStr, time: timeStr, isHoliday: isHolidayFlag }),
+      ]);
       result = JSON.parse(stdout.trim());
     }
 

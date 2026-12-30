@@ -5,7 +5,7 @@
  * Two sources are combined:
  *  1. Full KTMB timetable (etsSchedule.ts): which trains run, with exact minutes.
  *  2. src/data/routeFacts.json: how many people travelled, built by
- *     ml/train/build_route_facts.py from recent historical data.
+ *     ml/train/part3_result.py from recent historical data.
  */
 import fs from 'fs';
 import path from 'path';

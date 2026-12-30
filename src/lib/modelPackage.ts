@@ -1,6 +1,5 @@
 /**
- * Checks ets_model.zip, the training result made by TRAIN_MODEL.bat
- * (ml/train/make_model.py), before the website uses it.
+ * Checks ets_model.zip, the training result made by ml/START_TRAINING.py, before the website uses it.
  */
 import { gunzipSync, inflateRawSync } from 'zlib';
 import type { ProjectFile } from './projectFiles.ts';
@@ -24,12 +23,12 @@ export class PackageError extends Error {
 }
 
 const wrongFile = () => new PackageError(
-  'This is not a model file. Upload ets_model.zip, made by TRAIN_MODEL.bat.',
-  'Ini bukan fail model. Muat naik ets_model.zip yang dibuat oleh TRAIN_MODEL.bat.',
+  'This is not a model file. Upload ets_model.zip, made by START_TRAINING.py.',
+  'Ini bukan fail model. Muat naik ets_model.zip yang dibuat oleh START_TRAINING.py.',
 );
 const damaged = () => new PackageError(
-  'The model file is damaged. Run TRAIN_MODEL.bat again, then upload the new ets_model.zip.',
-  'Fail model rosak. Jalankan TRAIN_MODEL.bat semula, kemudian muat naik ets_model.zip yang baharu.',
+  'The model file is damaged. Run START_TRAINING.py again, then upload the new ets_model.zip.',
+  'Fail model rosak. Jalankan START_TRAINING.py semula, kemudian muat naik ets_model.zip yang baharu.',
 );
 
 /** Reads a normal ZIP file through its table of contents at the end. */
@@ -52,7 +51,7 @@ function unzip(zip: Buffer): Map<string, Buffer> {
   return files;
 }
 
-/** The layout is written by ml/train/export_forest.py. */
+/** The layout is written by ml/train/part3_result.py. */
 function checkForest(packed: Buffer, columns: number): boolean {
   const data = gunzipSync(packed, { maxOutputLength: MAX_SIZE });
   if (data.toString('latin1', 0, 8) !== 'ETSFORST' || data.readUInt32LE(8) !== 1) return false;

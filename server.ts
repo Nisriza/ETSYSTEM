@@ -2179,7 +2179,7 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 // ==========================================
 // HISTORICAL DATA AND PREDICTION MODEL (admin)
 // ------------------------------------------
-// The admin adds historical data here, trains on a laptop (TRAIN_MODEL.bat) and
+// The admin adds historical data here, trains on a laptop (ml/START_TRAINING.py) and
 // uploads the result. The files are kept on GitHub (src/lib/projectFiles.ts).
 // ==========================================
 function savingDisabled(res: any): boolean {
@@ -2361,7 +2361,7 @@ app.post('/api/admin/model/upload', authenticateToken, async (req: any, res) => 
   }
 });
 
-// Actual and predicted passengers for each date, made by ml/train/train.py
+// Actual and predicted passengers for each date, made by the training
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {

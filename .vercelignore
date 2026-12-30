@@ -13,18 +13,10 @@ __pycache__
 .playwright-cli
 .env*
 
-# Pickled/scikit-learn models are for local dev and retraining only; the Vercel
-# predictor walks the dependency-free model_forest.bin.gz instead.
-ml/output/model.pkl
-ml/output/model.pkl.gz
-ml/output/model_daily.pkl
-ml/output/model_cols.pkl
-ml/output/predictions_by_date.csv
-ml/predict.py
+# Training code and data are used on the laptop only.
+ml/START_TRAINING.py
 ml/train
-
-# Training datasets / local exports (not needed at runtime)
-train
+ml/dataset
+ml/output/*.csv
+ml/output/ets_model.zip
 historical
-*.csv
-TRAIN_MODEL.bat

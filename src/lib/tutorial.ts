@@ -1,4 +1,4 @@
-import type { TutorialLang, TutorialStep } from '../components/TutorialOverlay';
+import type { TutorialLang, TutorialStep } from '../components/shared/TutorialOverlay.tsx';
 import { apiFetch } from './api.ts';
 
 export type TutorialRole = 'passenger' | 'operator' | 'admin' | 'guest';
