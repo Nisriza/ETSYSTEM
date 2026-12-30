@@ -17,6 +17,7 @@ import { predictRidership, getModelMetrics, resetModel, startTraining, trainingS
 import { publishModel, refreshLiveModel } from './src/lib/liveModel.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
+import { holidayYear, malaysiaToday } from './src/lib/holidayYear.ts';
 
 function normalizeDate(dateStr: string): string {
   const s = dateStr.trim().replace(/^"|"$/g, '');
@@ -1372,13 +1373,20 @@ async function ensureGoogleHolidaysSynced(year: number): Promise<void> {
   }
 }
 
+const withIsoDates = (rows: any[]) => rows.map((h) => ({ ...h, date: toIsoHolidayDate(h.date) }));
+
+/** This year's holidays, plus next year's from December. */
+async function ensureShownHolidaysSynced(): Promise<void> {
+  const years = new Set([Number(malaysiaToday().slice(0, 4)), holidayYear()]);
+  await Promise.all([...years].map(ensureGoogleHolidaysSynced));
+}
+
 app.get('/api/holidays', async (req, res) => {
   try {
-    await ensureGoogleHolidaysSynced(new Date().getFullYear());
+    await ensureShownHolidaysSynced();
     const db = await getDB();
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const curMonth = now.getMonth();
+    const today = malaysiaToday();
+    const thisYear = Number(today.slice(0, 4));
 
     // Optional state filter: national holidays ('ALL') plus anything recorded
     // for that state. Google's public calendar supplies national holidays;
@@ -1386,30 +1394,22 @@ app.get('/api/holidays', async (req, res) => {
     const stateFilter = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const stateClause = stateFilter ? "AND (state = 'ALL' OR state = ?)" : '';
     const stateParams = stateFilter ? [stateFilter] : [];
+    const inYear = (year: number) => db.all(
+      `SELECT * FROM Holidays WHERE country = 'Malaysia' AND ${holidayYearWhere(year)} ${stateClause}
+       ORDER BY ${HOLIDAY_ISO_DATE_SQL} ASC`,
+      stateParams
+    );
 
     if (req.query.all === 'true') {
-      const list = await db.all(`SELECT * FROM Holidays ORDER BY ${HOLIDAY_ISO_DATE_SQL} ASC`);
-      res.json(list);
+      res.json(withIsoDates(await db.all(`SELECT * FROM Holidays ORDER BY ${HOLIDAY_ISO_DATE_SQL} ASC`)));
     } else if (req.query.scope === 'year') {
-      const list = await db.all(
-        `SELECT * FROM Holidays WHERE country = 'Malaysia' AND ${holidayYearWhere(curYear)} ${stateClause}
-         ORDER BY ${HOLIDAY_ISO_DATE_SQL} ASC`,
-        stateParams
-      );
-      res.json(list);
+      // Next year's list from December. If it is not available yet, keep showing this year.
+      const list = await inYear(holidayYear());
+      res.json(withIsoDates(list.length ? list : await inYear(thisYear)));
     } else {
-      const startDate = new Date(curYear, curMonth, 1);
-      const endDate = new Date(curYear, curMonth + 2, 0);
-      const startStr = startDate.toISOString().split('T')[0];
-      const endStr = endDate.toISOString().split('T')[0];
-      const list = await db.all(
-        `SELECT * FROM Holidays WHERE country = 'Malaysia' AND ${holidayYearWhere(curYear)} ${stateClause}
-         AND ${HOLIDAY_ISO_DATE_SQL} >= ?
-         AND ${HOLIDAY_ISO_DATE_SQL} <= ?
-         ORDER BY ${HOLIDAY_ISO_DATE_SQL} ASC`,
-        [...stateParams, startStr, endStr]
-      );
-      res.json(list);
+      // Upcoming: today onwards, including the start of next year.
+      const list = withIsoDates([...await inYear(thisYear), ...await inYear(thisYear + 1)]);
+      res.json(list.filter((h) => h.date >= today));
     }
   } catch (error) {
     res.status(500).json({ error: 'Failed to query holidays.' });
@@ -1498,9 +1498,9 @@ app.get('/api/holidays.ics', async (req, res) => {
 app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
   try {
     const db = await getDB();
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const todayIso = now.toISOString().split('T')[0];
+    await ensureShownHolidaysSynced();
+    const todayIso = malaysiaToday();
+    const curYear = Number(todayIso.slice(0, 4));
     // Upcoming holidays only (today onwards): past events get no travel advice.
     // This year plus the start of next year so December still shows January.
     const holidays = await db.all(
@@ -3113,7 +3113,7 @@ app.post('/api/stations/:id/attractions/chat', authenticateToken, blockGuests, a
 app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (_req: any, res) => {
   try {
     const db = await getDB();
-    const year = new Date().getFullYear();
+    const year = holidayYear();
     const count = await db.get(
       "SELECT COUNT(*) AS count FROM Holidays WHERE source = 'google' AND date LIKE ?",
       [`${year}-%`]
@@ -3134,7 +3134,7 @@ app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (_r
 // Read Malaysian public holidays FROM Google Calendar into the app database.
 // This replaces the old write-back flow: nothing is added to a user's calendar.
 app.post('/api/calendar/google/sync-holidays', authenticateToken, blockGuests, async (req: any, res) => {
-  const year = parseInt(String(req.body?.year || new Date().getFullYear()), 10);
+  const year = parseInt(String(req.body?.year || holidayYear()), 10);
   if (!Number.isFinite(year)) return res.status(400).json({ error: 'Invalid year.' });
 
   try {

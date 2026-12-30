@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react';
+import { holidayYear } from '../lib/holidayYear.ts';
 import { apiFetch } from '../lib/api.ts';
 
 interface GoogleCalendarStatus {
@@ -123,7 +124,7 @@ export default function GoogleCalendarCard({ token, lang }: GoogleCalendarCardPr
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ year: status?.year || new Date().getFullYear() }),
+        body: JSON.stringify({ year: status?.year || holidayYear() }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || c.error);

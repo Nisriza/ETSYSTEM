@@ -88,15 +88,10 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
 
   const fetchHolidays = async () => {
     try {
-      const res = await apiFetch('/api/holidays?scope=year');
+      const res = await apiFetch('/api/holidays?scope=upcoming');
       if (res.ok) {
         const all: Holiday[] = await res.json();
-        const today = new Date();
-        const nearest = all
-          .filter((h) => new Date(h.date) >= today)
-          .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-          .slice(0, 2);
-        setUpcomingHolidays(nearest);
+        setUpcomingHolidays(all.slice(0, 2));
       }
     } catch (e) { console.error(e); }
   };

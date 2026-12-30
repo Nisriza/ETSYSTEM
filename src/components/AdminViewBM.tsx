@@ -8,6 +8,7 @@ import {
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
 import { apiFetch, apiUrl } from '../lib/api.ts';
+import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
   user: User;
@@ -138,9 +139,15 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+  // The list shows one year at a time and moves to the new year by itself.
+  const [chosenHolidayYear, setChosenHolidayYear] = useState<number | null>(null);
+  const shownHolidayYear = chosenHolidayYear ?? holidayYear();
+  const holidayYears = [...new Set<number>([holidayYear(), ...holidays.map((h) => Number(h.date.slice(0, 4)))])].sort((a, b) => b - a);
+
   const groupedHolidays: { month: number; items: Holiday[] }[] = React.useMemo(() => {
     const groups: Record<number, Holiday[]> = {};
     for (const h of holidays) {
+      if (Number(h.date.slice(0, 4)) !== shownHolidayYear) continue;
       const m = new Date(h.date).getMonth();
       if (!groups[m]) groups[m] = [];
       groups[m].push(h);
@@ -148,7 +155,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     return Object.entries(groups)
       .sort(([a], [b]) => Number(a) - Number(b))
       .map(([month, items]) => ({ month: Number(month), items }));
-  }, [holidays]);
+  }, [holidays, shownHolidayYear]);
 
   const filteredDestStations = useMemo(() => {
     if (!newRouteOrigin) return adminStations;
@@ -301,14 +308,15 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ year: new Date().getFullYear() })
+        body: JSON.stringify({ year: holidayYear() })
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         showToast(
-          `Berjaya selaras ${data.fetched ?? 0} cuti untuk ${data.year ?? new Date().getFullYear()}: ` +
+          `Berjaya selaras ${data.fetched ?? 0} cuti untuk ${data.year ?? holidayYear()}: ` +
           `${data.created ?? 0} ditambah, ${data.skipped ?? 0} sudah wujud.`
         );
+        setChosenHolidayYear(null);
         fetchHolidays();
       } else {
         showToast(data.error || 'Penyelarasan cuti gagal.');
@@ -1290,7 +1298,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
               <div className="mt-8 border-t border-slate-100 pt-6" id="static-holiday-note">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{'Selaras Cuti Kebangsaan'}</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
-                  {'Import cuti umum Malaysia tahun ini daripada kalendar cuti rasmi Google. Entri sedia ada tidak akan ditimpa, jadi suntingan anda dan cuti negeri kekal selamat.'}
+                  {`Ambil cuti umum Malaysia bagi tahun ${holidayYear()} daripada kalendar cuti Google. Cuti yang sudah ada tidak akan berubah.`}
                 </p>
                 <button
                   id="btn-sync-holidays"
@@ -1300,7 +1308,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   className="w-full flex items-center justify-center gap-2 border border-[#b6d3ea] bg-[#d9e8f5]/40 hover:bg-[#d9e8f5] text-[#3162a6] rounded-xl py-2 text-xs font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {syncingHolidays ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
-                  {syncingHolidays ? 'Menyelaras...' : `Selaras Cuti ${new Date().getFullYear()}`}
+                  {syncingHolidays ? 'Menyelaras...' : `Selaras Cuti ${holidayYear()}`}
                 </button>
                 <button
                   id="btn-holiday-feed"
@@ -1319,7 +1327,25 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
             {/* List Holidays */}
             <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm" id="holidays-grid-card">
-              <h3 className="font-display font-extrabold text-[#111827] text-base mb-4">{'Kalendar Cuti Rasmi'}</h3>
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="font-display font-extrabold text-[#111827] text-base">{'Kalendar Cuti Rasmi'}</h3>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                  {'Tahun'}
+                  <select
+                    id="holiday-year"
+                    value={shownHolidayYear}
+                    onChange={(e) => setChosenHolidayYear(Number(e.target.value))}
+                    className="border border-slate-200 bg-white rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 focus:outline-none"
+                  >
+                    {holidayYears.map((y) => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </label>
+              </div>
+              {groupedHolidays.length === 0 && (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  {`Belum ada cuti untuk ${shownHolidayYear}. Tekan butang Selaras Cuti.`}
+                </p>
+              )}
 
               <div className="max-h-[500px] overflow-y-auto space-y-6" id="holiday-items">
                 {groupedHolidays.map(({ month, items }) => (

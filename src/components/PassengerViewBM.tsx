@@ -223,15 +223,10 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
 
   const fetchUpcomingHolidays = async () => {
     try {
-      const res = await apiFetch('/api/holidays?scope=year');
+      const res = await apiFetch('/api/holidays?scope=upcoming');
       if (res.ok) {
         const all: Holiday[] = await res.json();
-        const today = new Date();
-        const nearest = all
-          .filter((h) => new Date(h.date) >= today)
-          .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-          .slice(0, 2);
-        setUpcomingHolidays(nearest);
+        setUpcomingHolidays(all.slice(0, 2));
       }
     } catch (e) { console.error(e); }
   };
@@ -1247,7 +1242,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
           <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="recommendations-component">
             <div className="mb-6">
               <h3 className="font-display text-xl font-bold text-slate-800">{'Cuti & Cadangan'}</h3>
-              <p className="text-xs text-slate-500 mt-1">{'Semua cuti umum Malaysia tahun ini, dengan nasihat perjalanan pintar yang disesuaikan dengan laluan kerap anda.'}</p>
+              <p className="text-xs text-slate-500 mt-1">{'Semua cuti umum Malaysia, dengan nasihat perjalanan pintar yang disesuaikan dengan laluan kerap anda.'}</p>
             </div>
 
             {/* All holidays list */}
@@ -1255,7 +1250,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
               <div className="mb-8">
                 <h4 className="font-display font-bold text-sm text-slate-700 mb-3 flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-indigo-500" />
-                  {'Semua Cuti Tahun Ini'}
+                  {`Cuti Tahun ${holidays[0].date.slice(0, 4)}`}
                 </h4>
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
                   {holidays.map((h) => {
