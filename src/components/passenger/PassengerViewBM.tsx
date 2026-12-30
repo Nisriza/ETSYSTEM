@@ -17,12 +17,14 @@ import EtsNetworkMap from '../shared/EtsNetworkMap.tsx';
 interface PassengerViewProps {
   user: User;
   token: string;
+  /** After a password change, this login continues with a new token. */
+  onNewToken: (token: string) => void;
   onRequestLogin?: () => void;
 }
 
 type TabType = 'search' | 'trips' | 'feedback' | 'recommendations' | 'profile';
 
-export default function PassengerViewBM({ user, token, onRequestLogin }: PassengerViewProps) {
+export default function PassengerViewBM({ user, token, onNewToken, onRequestLogin }: PassengerViewProps) {
   const isGuest = user.role === 'guest';
   const [activeTab, setActiveTab] = useState<TabType>('search');
   const [stations, setStations] = useState<Station[]>([]);
@@ -157,6 +159,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
 
       const data = await res.json();
       if (res.ok) {
+        onNewToken(data.token);
         setPassSuccess('Kata laluan anda telah dikemas kini dengan selamat!');
         setOldPassword('');
         setNewPassword('');

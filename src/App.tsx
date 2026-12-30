@@ -202,6 +202,11 @@ function AppContent() {
     localStorage.setItem('user_token', sessionToken);
   };
 
+  const handleNewToken = (sessionToken: string) => {
+    setToken(sessionToken);
+    localStorage.setItem('user_token', sessionToken);
+  };
+
   /**
    * Guest access from the landing page. The same `/api/auth/guest` endpoint is
    * used by the login card; doing it here saves the user a second click.
@@ -375,20 +380,20 @@ function AppContent() {
       <main className="flex-1" id="main-content">
         {user.role === 'passenger' && (
           isBM ? (
-            <PassengerViewBM user={user} token={token} onRequestLogin={requestLogin} />
+            <PassengerViewBM user={user} token={token} onNewToken={handleNewToken} onRequestLogin={requestLogin} />
           ) : (
-            <PassengerView user={user} token={token} onRequestLogin={requestLogin} />
+            <PassengerView user={user} token={token} onNewToken={handleNewToken} onRequestLogin={requestLogin} />
           )
         )}
         {user.role === 'guest' && (
           isBM ? (
-            <PassengerViewBM user={user} token={token} onRequestLogin={requestLogin} />
+            <PassengerViewBM user={user} token={token} onNewToken={handleNewToken} onRequestLogin={requestLogin} />
           ) : (
-            <PassengerView user={user} token={token} onRequestLogin={requestLogin} />
+            <PassengerView user={user} token={token} onNewToken={handleNewToken} onRequestLogin={requestLogin} />
           )
         )}
-        {user.role === 'operator' && (isBM ? <OperatorViewBM user={user} token={token} /> : <OperatorView user={user} token={token} />)}
-        {user.role === 'admin' && (isBM ? <AdminViewBM user={user} token={token} /> : <AdminView user={user} token={token} />)}
+        {user.role === 'operator' && (isBM ? <OperatorViewBM user={user} token={token} onNewToken={handleNewToken} /> : <OperatorView user={user} token={token} onNewToken={handleNewToken} />)}
+        {user.role === 'admin' && (isBM ? <AdminViewBM user={user} token={token} onNewToken={handleNewToken} /> : <AdminView user={user} token={token} onNewToken={handleNewToken} />)}
       </main>
       <AIAssistant token={token} />
 

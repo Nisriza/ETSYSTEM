@@ -19,9 +19,11 @@ const StationMap = lazy(() => import('./StationMap.tsx'));
 interface OperatorViewProps {
   user: User;
   token: string;
+  /** After a password change, this login continues with a new token. */
+  onNewToken: (token: string) => void;
 }
 
-export default function OperatorView({ user, token }: OperatorViewProps) {
+export default function OperatorView({ user, token, onNewToken }: OperatorViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<'analytics' | 'predict' | 'profile' | 'reports'>('analytics');
 
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -246,6 +248,7 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
       });
       const data = await res.json();
       if (res.ok) {
+        onNewToken(data.token);
         setPassSuccess('Password has been securely updated!');
         setOldPassword(''); setNewPassword(''); setConfirmPassword('');
         showToast('Security credentials updated.');

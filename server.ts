@@ -9,7 +9,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { gunzipSync, gzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
@@ -158,14 +158,20 @@ interface SessionUser {
   username: string;
   role: string;
   status: string;
+  mark?: string;
 }
 
 function signSessionPayload(payload: string): string {
   return createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
 }
 
-function createSessionToken(user: SessionUser): string {
-  const payload = Buffer.from(JSON.stringify(user), 'utf8').toString('base64url');
+/** Changes when the password changes, so older logins stop working. */
+const passwordMark = (passwordHash: string) => signSessionPayload(`password|${passwordHash}`).slice(0, 16);
+
+/** `passwordHash` is needed for every account except guests. */
+function createSessionToken(user: SessionUser, passwordHash?: string): string {
+  const session = passwordHash ? { ...user, mark: passwordMark(passwordHash) } : user;
+  const payload = Buffer.from(JSON.stringify(session), 'utf8').toString('base64url');
   return `${payload}.${signSessionPayload(payload)}`;
 }
 
@@ -206,7 +212,7 @@ async function authenticateToken(req: any, res: any, next: any) {
 
   // Double check user still exists and is not suspended
   const db = await getDB();
-  const dbUser = await db.get('SELECT id, full_name, username, role, status FROM Users WHERE id = ?', [userSession.id]);
+  const dbUser = await db.get('SELECT id, full_name, username, role, status, password_hash FROM Users WHERE id = ?', [userSession.id]);
 
   if (!dbUser) {
     return res.status(403).json({ error: 'User record deleted' });
@@ -216,7 +222,12 @@ async function authenticateToken(req: any, res: any, next: any) {
     return res.status(403).json({ error: 'User is suspended' });
   }
 
-  req.user = dbUser;
+  const { password_hash, ...account } = dbUser;
+  if (userSession.mark !== passwordMark(password_hash)) {
+    return res.status(401).json({ error: 'The password was changed. Please log in again.' });
+  }
+
+  req.user = account;
   next();
 }
 
@@ -361,7 +372,7 @@ app.post('/api/auth/login', async (req, res) => {
       role: user.role,
       status: user.status
     };
-    const sessionToken = createSessionToken(sessionUser);
+    const sessionToken = createSessionToken(sessionUser, user.password_hash);
 
     // Save language preference if provided. Older schemas only allowed
     // 'en'/'ms', so a failed preference update must not block sign-in.
@@ -429,7 +440,7 @@ app.get('/api/auth/me', async (req, res) => {
 
   // Fresh DB Fetch to check status
   const db = await getDB();
-  const baseSelect = 'SELECT id, full_name, username, role, status, language, tutorial_completed, tutorial_completed_at';
+  const baseSelect = 'SELECT id, full_name, username, role, status, password_hash, language, tutorial_completed, tutorial_completed_at';
   let dbUser: any;
   try {
     dbUser = await db.get(`${baseSelect}, login_count FROM Users WHERE id = ?`, [sessionUser.id]);
@@ -442,7 +453,12 @@ app.get('/api/auth/me', async (req, res) => {
     return res.status(403).json({ error: 'User is suspended or deleted' });
   }
 
-  res.json({ user: { ...dbUser, language: normaliseLanguage(dbUser.language), login_count: dbUser.login_count ?? null } });
+  const { password_hash, ...account } = dbUser;
+  if (sessionUser.mark !== passwordMark(password_hash)) {
+    return res.status(401).json({ error: 'The password was changed. Please log in again.' });
+  }
+
+  res.json({ user: { ...account, language: normaliseLanguage(dbUser.language), login_count: dbUser.login_count ?? null } });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -659,7 +675,7 @@ app.post('/api/auth/supabase', async (req, res) => {
       role: user.role,
       status: user.status,
     };
-    const sessionToken = createSessionToken(sessionUser);
+    const sessionToken = createSessionToken(sessionUser, user.password_hash);
 
     const loginCount = await bumpLoginCount(db, user.id);
 
@@ -732,7 +748,13 @@ app.post('/api/user/change-password', authenticateToken, blockGuests, async (req
     const newHash = await bcrypt.hash(newPassword, 10);
     await db.run('UPDATE Users SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
 
-    res.json({ success: true, message: 'Password changed successfully! Keep it secure.' });
+    // Every other login of this account has ended; this one continues.
+    res.json({
+      success: true,
+      message: 'Password changed. All other devices were logged out.',
+      message_bm: 'Kata laluan ditukar. Semua peranti lain telah dilog keluar.',
+      token: createSessionToken(req.user, newHash),
+    });
   } catch (error) {
     console.error('Password change error details:', error);
     res.status(500).json({ error: 'Failed to update password due to a system error.' });
@@ -1729,6 +1751,40 @@ app.put('/api/admin/users/:id', authenticateToken, async (req: any, res) => {
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update user parameters.' });
+  }
+});
+
+/** 12 random characters in three groups, without ones that look alike (0/O, 1/l). */
+function temporaryPassword(): string {
+  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  for (;;) {
+    const group = () => Array.from({ length: 4 }, () => characters[randomInt(characters.length)]).join('');
+    const password = [group(), group(), group()].join('-');
+    if (/[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password)) return password;
+  }
+}
+
+// For an operator who forgot the password.
+app.post('/api/admin/users/:id/reset-password', authenticateToken, async (req: any, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  try {
+    const db = await getDB();
+    const id = Number(req.params.id);
+    const user = Number.isInteger(id) ? await db.get('SELECT * FROM Users WHERE id = ?', [id]) : null;
+    if (!user) return res.status(404).json({ error: 'User not found.', error_bm: 'Pengguna tidak dijumpai.' });
+    if (user.role !== 'operator') {
+      return res.status(403).json({ error: 'Only operator passwords can be reset here.', error_bm: 'Hanya kata laluan operator boleh diset semula di sini.' });
+    }
+    if (user.auth_provider === 'google') {
+      return res.status(400).json({ error: 'This user signs in with Google and has no password here.', error_bm: 'Pengguna ini log masuk dengan Google dan tiada kata laluan di sini.' });
+    }
+    const password = temporaryPassword();
+    await db.run('UPDATE Users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(password, 10), user.id]);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ password });
+  } catch (error) {
+    console.error('Admin password reset error:', error);
+    res.status(500).json({ error: 'Could not reset the password.', error_bm: 'Gagal menetapkan semula kata laluan.' });
   }
 });
 

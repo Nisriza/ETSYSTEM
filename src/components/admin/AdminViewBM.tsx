@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../../types.ts';
 import DataAndModel from './DataAndModel.tsx';
+import ResetPasswordButton from './ResetPasswordButton.tsx';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
   Users, MapPin, BarChart3, Plus, Trash2, Edit, Save, 
@@ -13,11 +14,13 @@ import { holidayYear } from '../../lib/holidayYear.ts';
 interface AdminViewProps {
   user: User;
   token: string;
+  /** After a password change, this login continues with a new token. */
+  onNewToken: (token: string) => void;
 }
 
 type AdminSubTab = 'users' | 'telemetry' | 'holidays' | 'operators' | 'stations' | 'profile' | 'dataset';
 
-export default function AdminViewBM({ user, token }: AdminViewProps) {
+export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>('users');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -609,7 +612,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       });
       const data = await res.json();
       if (res.ok) {
-        setPasswordMsg({ ok: true, text: data.message || 'Kata laluan berjaya ditukar.' });
+        onNewToken(data.token);
+        setPasswordMsg({ ok: true, text: data.message_bm || data.message || 'Kata laluan berjaya ditukar.' });
         setProfileOldPw(''); setProfileNewPw(''); setProfileConfirmPw('');
       } else {
         setPasswordMsg({ ok: false, text: data.error_bm || data.error || 'Gagal menukar kata laluan.' });
@@ -824,6 +828,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                                 {usr.status !== 'active' && usr.status !== 'approved' && (
                                   <button id={`btn-suspend-toggle-user-${usr.id}`} onClick={() => toggleSuspension(usr.id, usr.status)} className="p-1 hover:bg-slate-100 rounded transition font-bold text-[10px] text-emerald-600">{'Pulihkan'}</button>
                                 )}
+                                <ResetPasswordButton lang="bm" token={token} userId={usr.id} username={usr.username} />
                                 <button id={`btn-delete-user-${usr.id}`} onClick={() => deleteUser(usr.id)} className="p-1 hover:bg-red-50 text-red-400 hover:text-red-600 rounded transition" title={'Padam'}><Trash2 className="h-3.5 w-3.5" /></button>
                               </>
                             )}
