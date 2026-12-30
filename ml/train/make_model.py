@@ -73,7 +73,11 @@ def choose_files(years):
     names = sorted(name for name in os.listdir(DATASET_DIR) if re.fullmatch(r'ets_\d{4}\.csv', name))
     print('Data files:', ', '.join(name[4:8] for name in names))
     if not years and sys.stdin.isatty():
-        years = input('Press Enter to use ALL years, or type the years (example: 2025 2026): ').replace(',', ' ').split()
+        try:
+            answer = input('Press Enter to use ALL years, or type the years (example: 2025 2026): ')
+        except EOFError:  # nobody can answer here, so use all years
+            answer = ''
+        years = answer.replace(',', ' ').split()
     chosen = [f'ets_{year}.csv' for year in years]
     missing = [name for name in chosen if name not in names]
     if missing:
