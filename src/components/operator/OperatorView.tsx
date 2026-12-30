@@ -660,7 +660,7 @@ export default function OperatorView({ user, token }: OperatorViewProps) {
                 <Download className="w-5 h-5 text-indigo-500" />
                 <h3 className="font-display text-lg font-bold text-slate-800">{'Download Ridership Report'}</h3>
               </div>
-              <p className="text-xs text-slate-500 mb-6">{'Select a month and year to download a CSV with total ridership per date.'}</p>
+              <p className="text-xs text-slate-500 mb-6">{'Select a month and year to download a CSV with total ridership for each route.'}</p>
 
               <div className="flex items-end gap-4 flex-wrap">
                 <div>

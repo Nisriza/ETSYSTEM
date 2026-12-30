@@ -13,6 +13,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { gunzipSync, gzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
+import { getMonths, getPastRidership, monthKey } from './src/lib/pastRidership.ts';
 import { predictRidership, getModelMetrics, getDailyPredictions } from './src/lib/predictor.ts';
 import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
 import { addRows, getDataFiles, isDataFile, readDataFile } from './src/lib/historicalData.ts';
@@ -1578,42 +1579,23 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
 // Without a month it uses the newest one with at least a week of data.
 app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
   try {
-    const db = await getDB();
-    const available = (await db.all(`
-      SELECT CAST(SPLIT_PART(date, '/', 2) AS INTEGER) AS month,
-             CAST(SPLIT_PART(date, '/', 3) AS INTEGER) AS year,
-             COUNT(DISTINCT CAST(SPLIT_PART(date, '/', 1) AS INTEGER)) AS days
-      FROM Ridership
-      WHERE date ~ '^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$'
-      GROUP BY 1, 2
-      ORDER BY 2 DESC, 1 DESC
-    `)).map((r: any) => ({ month: Number(r.month), year: Number(r.year), days: Number(r.days) }));
-
+    const past = await getPastRidership();
+    const available = getMonths(past);
     if (!available.length) return res.json({ month: null, year: null, available: [], byState: [], byHour: [] });
 
     const newest = available.find((a) => a.days >= 7) ?? available[0];
     const month = parseInt(String(req.query.month ?? ''), 10) || newest.month;
     const year = parseInt(String(req.query.year ?? ''), 10) || newest.year;
-    const period = [`%/${month}/${year}`, `%/${String(month).padStart(2, '0')}/${year}`];
-
-    const [origins, hours, stations] = await Promise.all([
-      db.all('SELECT origin, SUM(ridership_count) AS total FROM Ridership WHERE date LIKE ? OR date LIKE ? GROUP BY origin', period),
-      db.all(
-        `SELECT CAST(SPLIT_PART(time, ':', 1) AS INTEGER) AS hour, SUM(ridership_count) AS total
-         FROM Ridership
-         WHERE (date LIKE ? OR date LIKE ?) AND time ~ '^[0-9]{1,2}:'
-         GROUP BY 1 ORDER BY 1`,
-        period
-      ),
-      db.all('SELECT name, state FROM Stations'),
-    ]);
+    const chosen = past[monthKey(year, month)];
 
     // The historical data spells a few stations differently from the station list.
+    const db = await getDB();
+    const stations = await db.all('SELECT name, state FROM Stations');
     const stateOf = new Map<string, string>(stations.map((s: any) => [toDatasetStation(s.name), s.state]));
     const totals = new Map<string, number>();
-    for (const row of origins) {
-      const state = stateOf.get(toDatasetStation(row.origin)) || 'Other';
-      totals.set(state, (totals.get(state) ?? 0) + Number(row.total));
+    for (const [origin, , , passengers] of chosen?.routes ?? []) {
+      const state = stateOf.get(toDatasetStation(origin)) || 'Other';
+      totals.set(state, (totals.get(state) ?? 0) + passengers);
     }
 
     res.json({
@@ -1621,7 +1603,7 @@ app.get('/api/operator/analytics', authenticateToken, async (req: any, res) => {
       year,
       available,
       byState: [...totals].map(([state, ridership]) => ({ state, ridership })).sort((a, b) => b.ridership - a.ridership),
-      byHour: hours.map((r: any) => ({ hour: Number(r.hour), passengers: Number(r.total) })),
+      byHour: (chosen?.hours ?? []).map(([hour, passengers]) => ({ hour, passengers })),
     });
   } catch (error) {
     console.error('Failed to compile analytical trends:', error);
@@ -2015,100 +1997,31 @@ app.delete('/api/routes/admin/:id', authenticateToken, async (req: any, res) => 
 });
 
 // OPERATOR CSV DOWNLOAD
-app.get('/api/operator/report-months', authenticateToken, async (req: any, res) => {
+app.get('/api/operator/report-months', authenticateToken, async (_req, res) => {
   try {
-    const db = await getDB();
-    const rows = await db.all(`
-      SELECT DISTINCT
-        CAST(SPLIT_PART(date, '/', 2) AS INTEGER) as month,
-        CAST(SPLIT_PART(date, '/', 3) AS INTEGER) as year
-      FROM Ridership
-      WHERE date LIKE '%/%/____'
-      ORDER BY year DESC, month DESC
-    `);
-    res.json(rows);
+    res.json(getMonths(await getPastRidership()));
   } catch (error) {
+    console.error('Report months error:', error);
     res.status(500).json({ error: 'Failed to fetch report months.' });
   }
 });
 
-app.get('/api/debug/dates', async (req: any, res) => {
+app.get('/api/operator/report-csv', authenticateToken, async (req, res) => {
   try {
-    const db = await getDB();
-    const rows = await db.all("SELECT DISTINCT date FROM Ridership ORDER BY date LIMIT 50", []);
-    const count = await db.all("SELECT COUNT(*) as c FROM Ridership", []);
-    res.json({ totalRows: count[0]?.c, sampleDates: rows.map(r => r.date) });
-  } catch (e: any) {
-    res.status(500).json({ error: e.message });
-  }
-});
+    const month = parseInt(String(req.query.month ?? ''), 10);
+    const year = parseInt(String(req.query.year ?? ''), 10);
+    if (!month || !year) return res.status(400).json({ error: 'Month and year are required.' });
 
-app.get('/api/operator/report-csv', authenticateToken, async (req: any, res) => {
-  try {
-    const { month, year } = req.query;
-    if (!month || !year) {
-      return res.status(400).json({ error: 'Month and year are required.' });
+    const chosen = (await getPastRidership())[monthKey(year, month)];
+    if (!chosen) {
+      return res.status(404).json({ error: 'There is no data for this month.', error_bm: 'Tiada data untuk bulan ini.' });
     }
-
-    const db = await getDB();
-    const m = parseInt(month as string, 10);
-    const y = parseInt(year as string, 10);
-    const monStr = m < 10 ? '0' + m : String(m);
-
-    const rows = await db.all(
-      `SELECT origin, destination, COUNT(*) as total_trips, SUM(ridership_count) as total_ridership
-       FROM Ridership
-       WHERE date LIKE ? OR date LIKE ?
-       GROUP BY origin, destination
-       ORDER BY origin ASC, destination ASC`,
-      [`%/${m}/${y}`, `%/${monStr}/${y}`]
-    );
-
+    const lines = chosen.routes.map(([origin, destination, rows, passengers]) => `"${origin}","${destination}",${rows},${passengers}`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=ridership_report_${y}_${m}.csv`);
-
-    let csv = '"Origin","Destination","Total Trips","Total Ridership"\n';
-    for (const row of rows) {
-      csv += `"${row.origin}","${row.destination}",${row.total_trips},${row.total_ridership}\n`;
-    }
-
-    res.send(csv);
+    res.setHeader('Content-Disposition', `attachment; filename=ridership_report_${year}_${month}.csv`);
+    res.send(['"Origin","Destination","Total Trips","Total Ridership"', ...lines].join('\n') + '\n');
   } catch (error) {
-    res.status(500).json({ error: 'Failed to generate report.' });
-  }
-});
-
-app.get('/api/operator/reports/download', authenticateToken, async (req: any, res) => {
-  try {
-    const { year, month } = req.query;
-    if (!year || !month) {
-      return res.status(400).json({ error: 'Year and month are required.' });
-    }
-
-    const db = await getDB();
-    const m = parseInt(month as string, 10);
-    const y = parseInt(year as string, 10);
-    const monStr = m < 10 ? '0' + m : String(m);
-
-    const rows = await db.all(
-      `SELECT origin, destination, COUNT(*) as total_trips, SUM(ridership_count) as total_ridership
-       FROM Ridership
-       WHERE date LIKE ? OR date LIKE ?
-       GROUP BY origin, destination
-       ORDER BY origin ASC, destination ASC`,
-      [`%/${m}/${y}`, `%/${monStr}/${y}`]
-    );
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=ridership_report_${y}_${m}.csv`);
-
-    let csv = '"Origin","Destination","Total Trips","Total Ridership"\n';
-    for (const row of rows) {
-      csv += `"${row.origin}","${row.destination}",${row.total_trips},${row.total_ridership}\n`;
-    }
-
-    res.send(csv);
-  } catch (error) {
+    console.error('Report error:', error);
     res.status(500).json({ error: 'Failed to generate report.' });
   }
 });

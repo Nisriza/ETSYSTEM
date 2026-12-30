@@ -13,10 +13,9 @@ __pycache__
 .playwright-cli
 .env*
 
-# Training code and data are used on the laptop only.
+# Training code is used on the laptop only. ml/dataset is needed by the build.
 ml/START_TRAINING.py
 ml/train
-ml/dataset
 ml/output/*.csv
 ml/output/ets_model.zip
 historical

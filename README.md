@@ -11,13 +11,13 @@ Riders can check how busy a route is likely to be, plan around public holidays, 
 | Area | What it does |
 |---|---|
 | Public landing page | Signed-out visitors get a bilingual ETS information page before any login: journey planner, corridor line map, service classes, on-board facilities, how the forecast works, popular journeys and an FAQ. Sign In/Register reveal a hover/focus preview card and then the login screen; guests can start a session in one click |
-| Ridership prediction | Passengers pick a real train (KTMB timetable for KL Sentral departures, usual train hours from recent data elsewhere) and get the expected number of passengers on that route from a Random Forest model. Routes without past data show "Not enough past data" and never a made-up number. Returns a demand level (Low → Very High) with an interactive explainer (crowd meter, per-level travel advice, "how is this predicted?") |
+| Ridership prediction | Passengers pick a real train (KTMB timetable for KL Sentral departures, usual train hours from recent data elsewhere) and get the expected number of passengers on that route from a Random Forest model. Routes without past data get a rough estimate, with a note that says so. Returns a demand level (Low → Very High) with an interactive explainer (crowd meter, per-level travel advice, "how is this predicted?") |
 | ETS network | Bilingual landing page with an interactive bubble map of all 46 ETS stops and their direct connections, the five ETS-only Perak stations (Batu Gajah, Kampar, Tapah Road, Sungkai, Slim River), direct connections and an "ETS vs other KTMB services" comparison |
 | Nearby attractions | Click any station in the search sidebar to list tourist attractions near it, sorted by proximity (curated `Destinations` + cached Gemini suggestions) |
 | Trip planning | Route availability check, holiday-aware recommendations (**upcoming holidays only**), "consider travelling on …" alternatives, KTMB booking link |
 | Malaysian public holidays | Public holidays synced from Google's official "Holidays in Malaysia" calendar, admin-managed state holidays, and a public iCalendar feed |
 | Saved trips & feedback | Passenger saved trips and crowd-level feedback |
-| Operator reports | Monthly report generation and CSV export |
+| Operator reports | Charts and monthly CSV reports of real past passengers, counted from `ml/dataset` |
 | Admin console | User management, operator approval, stations/routes CRUD, holidays CRUD + sync, historical data upload/download, prediction model upload (trained on a laptop with `ml/START_TRAINING.py`) |
 | AI assistant | Optional floating assistant powered by Google Gemini (disabled when `GEMINI_API_KEY` is empty) |
 | PWA | Installable app: manifest, generated service worker, offline app shell, install/open control with platform-aware instructions |

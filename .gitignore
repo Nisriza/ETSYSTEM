@@ -21,6 +21,9 @@ __pycache__/
 server.bundle.cjs
 server.bundle.cjs.map
 
+# Counted from ml/dataset by the Vercel build command
+ridership_by_month.json
+
 # Made by ml/START_TRAINING.py, then uploaded on the admin page
 ml/output/ets_model.zip*
 

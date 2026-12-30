@@ -118,7 +118,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Muat turun gagal' }));
-        throw new Error(err.error || 'Muat turun gagal');
+        throw new Error(err.error_bm || err.error || 'Muat turun gagal');
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -658,7 +658,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
                 <Download className="w-5 h-5 text-indigo-500" />
                 <h3 className="font-display text-lg font-bold text-slate-800">{'Muat Turun Laporan Penumpang'}</h3>
               </div>
-              <p className="text-xs text-slate-500 mb-6">{'Pilih bulan dan tahun untuk memuat turun CSV dengan jumlah penumpang setiap tarikh.'}</p>
+              <p className="text-xs text-slate-500 mb-6">{'Pilih bulan dan tahun untuk memuat turun CSV dengan jumlah penumpang setiap laluan.'}</p>
 
               <div className="flex items-end gap-4 flex-wrap">
                 <div>
