@@ -1,4 +1,3 @@
-import PublishModelButton from './PublishModelButton.tsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
@@ -1898,7 +1897,18 @@ export default function AdminView({ user, token }: AdminViewProps) {
                   {'Retrain Model'}
                 </button>
 
-                <PublishModelButton lang="en" token={token} disabled={trainingModel} />
+                <a
+                  href="https://github.com/Nisriza/ETSYSTEM/actions/workflows/train.yml"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg"
+                >
+                  <UploadCloud className="h-4 w-4" />
+                  {'Retrain on GitHub'}
+                </a>
+                <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
+                  {'To update the website, add the new ets_YEAR.csv file to ml/train on GitHub. Training starts by itself.'}
+                </p>
 
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 -- ==========================================================
 -- Prediction results for the live website
+-- NOT USED NOW: the website uses the model saved in GitHub (ml/README.md).
 -- ----------------------------------------------------------
 -- Run this whole file once in the Supabase SQL Editor. It is safe to run
 -- again, and it does not change any existing table.

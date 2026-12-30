@@ -43,15 +43,8 @@ export interface TrainOption {
 const FACTS_PATH = path.resolve(process.cwd(), 'src', 'data', 'routeFacts.json');
 let cached: { mtimeMs: number; facts: RouteFacts } | null = null;
 
-/** Newer facts saved in Supabase; set on the live website only (liveModel.ts). */
-let liveFacts: RouteFacts | null = null;
-export function setLiveFacts(facts: RouteFacts): void {
-  liveFacts = facts;
-}
-
 /** Local runs re-read the file after a retrain; Vercel uses the bundled copy. */
 function getFacts(): RouteFacts {
-  if (liveFacts) return liveFacts;
   try {
     const { mtimeMs } = fs.statSync(FACTS_PATH);
     if (!cached || cached.mtimeMs !== mtimeMs) {

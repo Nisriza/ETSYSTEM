@@ -6,7 +6,7 @@
   "functions": {
     "api/*.ts": {
       "maxDuration": 30,
-      "includeFiles": "server.bundle.cjs",
+      "includeFiles": "{server.bundle.cjs,model_metadata.json}",
       "excludeFiles": "{ml/**,train/**,historical/**,public/**,dist/**}"
     },
     "api/*.py": {

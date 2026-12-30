@@ -1,4 +1,3 @@
-import PublishModelButton from './PublishModelButton.tsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
@@ -1897,7 +1896,18 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   {'Latih Semula Model'}
                 </button>
 
-                <PublishModelButton lang="bm" token={token} disabled={trainingModel} />
+                <a
+                  href="https://github.com/Nisriza/ETSYSTEM/actions/workflows/train.yml"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg"
+                >
+                  <UploadCloud className="h-4 w-4" />
+                  {'Latih Semula di GitHub'}
+                </a>
+                <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
+                  {'Untuk kemas kini laman web, tambah fail ets_TAHUN.csv baharu ke ml/train di GitHub. Latihan bermula sendiri.'}
+                </p>
 
                 <button
                   type="button"

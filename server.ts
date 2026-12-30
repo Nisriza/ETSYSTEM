@@ -14,7 +14,6 @@ import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
-import { publishModel, refreshLiveModel } from './src/lib/liveModel.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
 import { holidayYear, malaysiaToday } from './src/lib/holidayYear.ts';
@@ -840,7 +839,6 @@ app.get('/api/stations', async (req, res) => {
 
 // Most travelled routes, in plain facts (people per day, busiest hour and day).
 app.get('/api/routes/popular', async (_req, res) => {
-  await refreshLiveModel();
   res.json(getPopularRoutes(3));
 });
 
@@ -851,7 +849,6 @@ app.get('/api/routes/times', async (req, res) => {
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
-  await refreshLiveModel();
   res.json(getRouteTimes(origin, destination));
 });
 
@@ -1542,7 +1539,6 @@ app.get('/api/recommendations', authenticateToken, async (req: any, res) => {
     }
 
     const recommendations = [];
-    await refreshLiveModel();
     // Use the route's busiest real train hour; the old fixed 17:00 had no train
     // on some routes.
     const adviceTime = `${getBusiestTime(origin, destination) ?? '17:00'}:00`;
@@ -2369,7 +2365,7 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
 app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    res.json((await refreshLiveModel()) ?? getModelMetrics());
+    res.json(getModelMetrics());
   } catch (error) {
     res.status(500).json({ error: 'Failed to access model accuracy records.' });
   }
@@ -2387,20 +2383,6 @@ app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) =>
   } catch (error: any) {
     console.error('Failed to start training:', error);
     res.status(500).json({ error: error.message || 'Failed to start training.' });
-  }
-});
-
-// Saves the new results in Supabase, where the live website reads them.
-app.post('/api/admin/model/publish', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
-  if (trainingState.isTraining) return res.status(409).json({ code: 'busy' });
-  try {
-    const code = await publishModel(req.user.id);
-    res.status(code === 'published' ? 200 : 409).json({ code });
-  } catch (error) {
-    console.error('Publish model failed:', error);
-    res.status(500).json({ error: 'Could not update the website. Please try again.' });
   }
 });
 

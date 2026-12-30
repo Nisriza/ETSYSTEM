@@ -539,7 +539,7 @@ ON CONFLICT (origin_station_id, destination_station_id) DO NOTHING;
 -- ==========================================================
 -- 4. PREDICTION RESULTS FOR THE LIVE WEBSITE
 -- ==========================================================
--- Filled by "Update Live Website" on the admin page after retraining.
+-- Not used now: the website uses the model saved in GitHub (ml/README.md).
 
 -- An older version of this system had a ModelVersions table with other columns.
 -- Keep it under a new name (its rows are not deleted) and make the new one.
