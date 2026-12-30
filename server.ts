@@ -1243,7 +1243,8 @@ function toIsoHolidayDate(value: string): string {
 // GOOGLE CALENDAR HOLIDAY SYNC (read-only)
 // ------------------------------------------
 // Google publishes a public "Holidays in Malaysia" calendar. We read it with
-// an API key (no OAuth, no user consent) and upsert the dates into the
+// an API key when one works, or else from its public link, which needs no key
+// (no OAuth, no user consent either way), and add the dates to the
 // Holidays table, which stays the source of truth for the prediction model.
 // The key only needs the Google Calendar API enabled; it is never sent to the
 // browser. GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are NOT required.
@@ -1295,13 +1296,43 @@ async function fetchGoogleHolidaysForYear(year: number, apiKey: string): Promise
   return events;
 }
 
-async function syncGoogleHolidays(year: number) {
-  const apiKey = googleCalendarApiKey();
-  if (!apiKey) {
-    return { configured: false, year, fetched: 0, created: 0, skipped: 0 };
-  }
+/** The same calendar from its public iCalendar link. Event ids match the API's. */
+async function fetchPublicGoogleHolidays(year: number): Promise<any[]> {
+  const response = await fetch(
+    `https://calendar.google.com/calendar/ical/${encodeURIComponent(GOOGLE_HOLIDAY_CALENDAR_ID)}/public/basic.ics`,
+    { signal: AbortSignal.timeout(10_000) }
+  );
+  if (!response.ok) throw new Error(`Google Calendar responded ${response.status}`);
+  const text = (await response.text()).replace(/\r?\n[ \t]/g, '');
+  return text
+    .split('BEGIN:VEVENT')
+    .slice(1)
+    .map((block) => {
+      const field = (name: string) => block.match(new RegExp(`^${name}[^:\\r\\n]*:(.*)$`, 'm'))?.[1].trim() ?? '';
+      return {
+        id: field('UID').replace(/@google\.com$/, ''),
+        summary: field('SUMMARY').replace(/\\([,;\\])/g, '$1'),
+        start: { date: field('DTSTART').replace(/^(\d{4})(\d{2})(\d{2}).*$/, '$1-$2-$3') },
+      };
+    })
+    .filter((event) => event.start.date.startsWith(`${year}-`));
+}
 
-  const events = await fetchGoogleHolidaysForYear(year, apiKey);
+async function readGoogleHolidays(year: number): Promise<any[]> {
+  const apiKey = googleCalendarApiKey();
+  if (apiKey) {
+    try {
+      const events = await fetchGoogleHolidaysForYear(year, apiKey);
+      if (events.length) return events;
+    } catch (error) {
+      console.warn('Google Calendar key failed, using the public link:', (error as any)?.message);
+    }
+  }
+  return fetchPublicGoogleHolidays(year);
+}
+
+async function syncGoogleHolidays(year: number) {
+  const events = await readGoogleHolidays(year);
   const db = await getDB();
   let created = 0;
   let skipped = 0;
@@ -1337,7 +1368,6 @@ async function syncGoogleHolidays(year: number) {
   }
 
   return {
-    configured: true,
     year,
     fetched: events.length,
     created,
@@ -1346,12 +1376,9 @@ async function syncGoogleHolidays(year: number) {
   };
 }
 
-// Best-effort automatic sync: when a deployment has the Calendar key but the
-// year's rows have never been imported, pull them the first time the holiday
+// Best-effort automatic sync: when the year's rows have never been imported, pull them the first time the holiday
 // list is requested. The in-memory TTL keeps it to one attempt per instance.
 async function ensureGoogleHolidaysSynced(year: number): Promise<void> {
-  if (!googleCalendarApiKey()) return;
-
   const cached = googleHolidaySyncCache.get(year);
   if (cached && Date.now() - cached.at < GOOGLE_HOLIDAY_SYNC_TTL_MS) return;
 
@@ -3119,7 +3146,7 @@ app.get('/api/calendar/google/status', authenticateToken, blockGuests, async (_r
       [`${year}-%`]
     );
     res.json({
-      configured: Boolean(googleCalendarApiKey()),
+      configured: true,
       source: 'google',
       calendarId: GOOGLE_HOLIDAY_CALENDAR_ID,
       holidayCount: Number(count?.count) || 0,
@@ -3139,12 +3166,6 @@ app.post('/api/calendar/google/sync-holidays', authenticateToken, blockGuests, a
 
   try {
     const result = await syncGoogleHolidays(year);
-    if (!result.configured) {
-      return res.status(503).json({
-        error: 'Google Calendar sync is not configured. Set GOOGLE_CALENDAR_API_KEY on the server.',
-        configured: false,
-      });
-    }
     googleHolidaySyncCache.set(year, { at: Date.now(), result });
     res.json({ ok: true, ...result });
   } catch (error: any) {
