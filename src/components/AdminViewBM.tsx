@@ -702,7 +702,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   };
 
   const stopTraining = async () => {
-    if (!window.confirm('Hentikan latihan ini? Laman web kekal guna model lama.')) return;
+    if (!window.confirm('Hentikan latihan ini? Tiada model baharu akan disimpan.')) return;
     const res = await apiFetch('/api/admin/model/stop', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
     if (!res.ok) alert((await res.json()).error);
   };

@@ -703,7 +703,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
   };
 
   const stopTraining = async () => {
-    if (!window.confirm('Stop this training? The website keeps the old model.')) return;
+    if (!window.confirm('Stop this training? No new model will be saved.')) return;
     const res = await apiFetch('/api/admin/model/stop', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
     if (!res.ok) alert((await res.json()).error);
   };

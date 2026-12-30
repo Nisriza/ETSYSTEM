@@ -8,9 +8,10 @@ import os
 import re
 import sys
 import glob
-from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+from fast_forest import fit_forest
 
 TRAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 ML_DIR = os.path.dirname(TRAIN_DIR)
@@ -291,8 +292,9 @@ def train_model():
     y_test = y.iloc[split_idx:]
 
     write_progress(50, "Training Random Forest...")
-    model = RandomForestRegressor(n_estimators=20, n_jobs=-1, random_state=42)
-    model.fit(X_train, y_train)
+    # Rows with equal values here are trained as one group, which is much faster.
+    same = df_train[features + ['origin', 'destination']]
+    model = fit_forest(X_train, y_train, same.iloc[:split_idx])
     preds = model.predict(X_test)
 
     r2 = r2_score(y_test, preds)
@@ -304,8 +306,7 @@ def train_model():
     # never learn from a newly uploaded file, which is always the newest data.
     write_progress(70, "Training the final model on all data, including the newest...")
     del model, preds, X_train, X_test, y_train, y_test
-    model = RandomForestRegressor(n_estimators=20, n_jobs=-1, random_state=42)
-    model.fit(X, y)
+    model = fit_forest(X, y, same)
 
     write_progress(90, "Saving model...")
 
@@ -314,7 +315,7 @@ def train_model():
     output_dir = OUTPUT_DIR
     model_path = os.path.join(output_dir, 'model.pkl.gz')
     cols_path = os.path.join(output_dir, 'model_cols.pkl')
-    with gzip.open(model_path, 'wb') as handle:
+    with gzip.open(model_path, 'wb', compresslevel=3) as handle:
         joblib.dump(model, handle)
     joblib.dump(list(X.columns), cols_path)
 

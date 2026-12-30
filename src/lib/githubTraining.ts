@@ -131,15 +131,17 @@ export async function getGithubMetrics() {
 /** Actual and predicted passengers for each date, made by the last training. */
 export const getPredictionsCsv = () => readText('ml/output/predictions_by_date.csv');
 
-async function latestRun(): Promise<GithubRun | null> {
-  const res = await github(`actions/workflows/${WORKFLOW}/runs?per_page=1`);
-  return res.ok ? (await res.json()).workflow_runs?.[0] ?? null : null;
+async function listRuns(): Promise<GithubRun[]> {
+  const res = await github(`actions/workflows/${WORKFLOW}/runs?per_page=10`);
+  return res.ok ? (await res.json()).workflow_runs ?? [] : [];
 }
+
+const isActive = (run: GithubRun) => run.status !== 'completed';
 
 /** Trains with these files only. Returns false when training is already running. */
 export async function startGithubTraining(files: string[]): Promise<boolean> {
-  const before = await latestRun();
-  if (before && before.status !== 'completed') return false;
+  const before = await listRuns();
+  if (before.some(isActive)) return false;
   const res = await github(`actions/workflows/${WORKFLOW}/dispatches`, {
     method: 'POST',
     body: JSON.stringify({ ref: 'main', inputs: { files: files.join(' ') } }),
@@ -149,21 +151,23 @@ export async function startGithubTraining(files: string[]): Promise<boolean> {
   // not read the old run and think that training has already finished.
   for (let i = 0; i < 10; i++) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    if ((await latestRun())?.id !== before?.id) break;
+    if ((await listRuns())[0]?.id !== before[0]?.id) break;
   }
   return true;
 }
 
-/** Stops the training that is running or waiting. The old model is kept. */
+/** Stops every training that is running or waiting. */
 export async function stopGithubTraining(): Promise<void> {
-  const run = await latestRun();
-  if (!run || run.status === 'completed') return;
-  await github(`actions/runs/${run.id}/cancel`, { method: 'POST' });
+  for (const run of (await listRuns()).filter(isActive)) {
+    await github(`actions/runs/${run.id}/cancel`, { method: 'POST' });
+  }
 }
 
 /** Same shape as the local training state, so the page shows both the same way. */
 export async function getGithubTrainingStatus() {
-  const run = await latestRun();
+  const runs = await listRuns();
+  // An older training can still be waiting after a newer one was stopped.
+  const run = runs.find((r) => r.status === 'in_progress') ?? runs.find(isActive) ?? runs[0];
   const status = { isTraining: false, algorithm: 'rf', error: null as string | null, progress: 0, logs: [] as string[] };
   if (!run) return status;
 
@@ -175,11 +179,11 @@ export async function getGithubTrainingStatus() {
   status.logs = steps.length
     ? steps.filter((step) => step.status !== 'queued' && step.status !== 'pending' && step.conclusion !== 'skipped')
         .map((step) => `${step.name}${step.status === 'completed' ? (step.conclusion === 'success' ? ' - done' : ' - failed') : '...'}`)
-    : ['Waiting for a GitHub computer...'];
+    : ['Waiting for GitHub to start the training. This is GitHub\'s queue, not an error in your data.'];
   if (!status.isTraining && run.conclusion !== 'success') {
     status.error = run.conclusion === 'cancelled'
-      ? 'Training was stopped. The old model is still used.'
-      : `Training on GitHub did not finish. The old model is still used. Details: ${run.html_url}`;
+      ? 'Training was stopped. No new model was saved.'
+      : `Training on GitHub did not finish. No new model was saved. Details: ${run.html_url}`;
   }
   return status;
 }

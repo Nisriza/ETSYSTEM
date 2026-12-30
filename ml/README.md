@@ -33,7 +33,7 @@ If a file has many bad rows, or training fails, nothing is saved and the website
 |---|---|---|
 | Add uploads | `ml/train/merge_uploads.py` | rows from `ml/uploads` added to `ets_YYYY.csv` |
 | 1. Clean the data | `ml/train/clean_data.py` | `ets_cleaned.csv` (not saved on GitHub), `cleaning_summary.csv` |
-| 2. Train and test | `ml/train/train.py` | the model files and scores below |
+| 2. Train and test | `ml/train/train.py`, `ml/train/fast_forest.py` | the model files and scores below |
 | 3. Try one prediction | `ml/predict.py` | stops if the new model does not work |
 | 4. Save | `.github/workflows/train.yml` | a new commit |
 
