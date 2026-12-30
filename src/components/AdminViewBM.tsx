@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
+import TrainingFiles from './TrainingFiles.tsx';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
   Users, MapPin, BarChart3, Database, Cpu, Plus, Trash2, Edit, Save, 
@@ -7,7 +8,6 @@ import {
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
-import { gzipFile } from '../lib/gzipFile.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
@@ -106,12 +106,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Dataset Upload state
-  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number; uploadedFiles?: number } | null>(null);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [uploadingCsv, setUploadingCsv] = useState(false);
-  const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[]; totalRows: number } | null>(null);
-  const [clearingDataset, setClearingDataset] = useState(false);
-  const [datasetExists, setDatasetExists] = useState(false);
+  const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[] } | null>(null);
 
   useEffect(() => {
     fetchSubTabData();
@@ -128,14 +123,10 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       resumeTraining();
       fetchModelMetrics();
       fetchDailySummary();
-      apiFetch('/api/admin/dataset', { headers: { 'Authorization': `Bearer ${token}` } })
-        .then(r => r.ok ? r.json() : null)
-        .then(d => setDatasetExists(d?.exists ?? false))
-        .catch(() => setDatasetExists(false));
     }
     if (activeSubTab === 'operators') fetchOperators();
     if (activeSubTab === 'stations') { fetchAdminStations(); fetchRouteConnections(); }
-    if (activeSubTab === 'dataset') { fetchDatasetOverview(); fetchDatasetPreview(); }
+    if (activeSubTab === 'dataset') { resumeTraining(); fetchDatasetPreview(); }
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -680,7 +671,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     } catch {}
   };
 
-  const triggerRetrain = async () => {
+  const triggerRetrain = async (files: string[]) => {
+    setActiveSubTab('model');
     setTrainingModel(true);
     setTrainLogs(['Memulakan latihan...']);
     setTrainProgress(0);
@@ -691,7 +683,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         headers: { 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}` 
-        }
+        },
+        body: JSON.stringify({ files })
       });
       const d = await res.json();
 
@@ -706,6 +699,12 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       console.error(e);
       setTrainingModel(false);
     }
+  };
+
+  const stopTraining = async () => {
+    if (!window.confirm('Hentikan latihan ini? Laman web kekal guna model lama.')) return;
+    const res = await apiFetch('/api/admin/model/stop', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) alert((await res.json()).error);
   };
 
   const handleResetModel = async () => {
@@ -830,66 +829,11 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   };
 
   // ==================== MUAT NAIK SET DATA ====================
-  const fetchDatasetOverview = async () => {
-    try {
-      const res = await apiFetch('/api/admin/dataset', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (res.ok) setDatasetOverview(await res.json());
-    } catch {}
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) setCsvFile(e.target.files[0]);
-  };
-
-  const handleUploadCsv = async () => {
-    if (!csvFile) return;
-    setUploadingCsv(true);
-    try {
-      const formData = new FormData();
-      formData.append('csv', await gzipFile(csvFile), `${csvFile.name}.gz`);
-      const res = await apiFetch('/api/admin/dataset/upload', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: formData
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        showToast(`${saved.validRows.toLocaleString()} baris ditambah${saved.rejectedRows ? `, ${saved.rejectedRows.toLocaleString()} baris rosak atau berulang dilangkau` : ''}. Sila latih semula model.`);
-        setCsvFile(null);
-        fetchDatasetOverview();
-      } else {
-        const data = await res.json();
-        alert(data.error || 'Muat naik gagal.');
-      }
-    } catch { alert('Muat naik gagal.'); }
-    finally { setUploadingCsv(false); }
-  };
-
   const fetchDatasetPreview = async () => {
     try {
       const res = await apiFetch('/api/admin/dataset/preview', { headers: { 'Authorization': `Bearer ${token}` } });
       if (res.ok) setDatasetPreview(await res.json());
     } catch {}
-  };
-
-  const handleClearDataset = async () => {
-    if (!confirm('Buang fail yang anda muat naik daripada latihan? Data asal 2020-2026 akan dikekalkan.')) return;
-    setClearingDataset(true);
-    try {
-      const res = await apiFetch('/api/admin/dataset/clear', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        showToast('Fail yang dimuat naik telah dibuang. Latih semula untuk mengemas kini model.');
-        fetchDatasetOverview();
-        fetchDatasetPreview();
-      } else {
-        const data = await res.json();
-        alert(data.error || 'Gagal memadam set data.');
-      }
-    } catch { alert('Gagal memadam set data.'); }
-    finally { setClearingDataset(false); }
   };
 
   return (
@@ -1899,15 +1843,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Jurulatih Random Forest'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Melatih semula model menggunakan semua data bersama, lama dan yang baru dimuat naik. Masa tren dan laluan popular pada komputer ini turut dikemas kini.'}
+                {'Melatih model baharu dari kosong dengan fail yang anda pilih. Ini juga mengemas kini waktu tren dan laluan popular.'}
               </p>
-
-              {!datasetExists && !trainingModel && (
-                <div className="mb-4 bg-amber-900/30 border border-amber-700/50 text-amber-300 px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {'Muat naik set data CSV terlebih dahulu sebelum melatih semula model.'}
-                </div>
-              )}
 
               <div className="flex flex-col items-center justify-center gap-4">
                 <button
@@ -1916,14 +1853,19 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    triggerRetrain();
+                    setActiveSubTab('dataset');
                   }}
-                  disabled={trainingModel || !datasetExists}
+                  disabled={trainingModel}
                   className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-900/30 cursor-pointer disabled:opacity-50"
                 >
                   <Play className="h-4 w-4 text-white fill-white" />
-                  {'Latih Semula Model'}
+                  {'Pilih Fail & Latih Semula'}
                 </button>
+                {trainingModel && (
+                  <button type="button" onClick={stopTraining} className="border border-slate-500 text-slate-200 hover:bg-slate-800 px-6 py-2 rounded-xl text-xs font-bold transition cursor-pointer">
+                    {'Hentikan Latihan'}
+                  </button>
+                )}
 
                 <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
                   {'Latihan berjalan di GitHub dan mengambil sedikit masa. Anda boleh tutup halaman ini. Laman web guna model baharu beberapa minit selepas latihan selesai.'}{' '}
@@ -2075,43 +2017,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         {/* ==================== SUBTAB: MUAT NAIK SET DATA ==================== */}
         {activeSubTab === 'dataset' && (
           <div className="max-w-5xl mx-auto space-y-6" id="admin-dataset-tab">
-            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <UploadCloud className="w-5 h-5 text-indigo-500" />
-                <h3 className="font-display text-lg font-bold text-slate-800">{'Muat Naik Set Data CSV'}</h3>
-              </div>
-              <p className="text-xs text-slate-500 mb-4">{'Tambah fail CSV dengan data penumpang baharu. Fail ini ditambah kepada data lama, bukan menggantikannya. Jika baris mengulangi tarikh, jam dan laluan lama, angka baharu digunakan. Selepas muat naik, pergi ke tab model ML dan latih semula model.'}</p>
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <input type="file" accept=".csv" onChange={handleFileChange} className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
-                  <button onClick={handleUploadCsv} disabled={uploadingCsv || !csvFile} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {uploadingCsv ? 'Memuat naik...' : 'Muat Naik'}
-                  </button>
-                </div>
-                {csvFile && (
-                  <p className="text-[11px] text-slate-400 font-medium">{'Dipilih'}: {csvFile.name} ({(csvFile.size / 1024).toFixed(1)} KB)</p>
-                )}
-              </div>
-            </div>
-
-            {/* Current Dataset Info & Clear */}
-            {datasetOverview && datasetOverview.exists && (
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <FileSpreadsheet className="w-5 h-5 text-indigo-500" />
-                    <h3 className="font-display text-lg font-bold text-slate-800">{'Set Data Semasa'}</h3>
-                  </div>
-                  <button onClick={handleClearDataset} disabled={clearingDataset || !datasetOverview.uploadedFiles} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {clearingDataset ? 'Memadam...' : 'Buang Fail Dimuat Naik'}
-                  </button>
-                </div>
-                <div className="space-y-1 text-sm mb-4">
-                  <p><span className="font-semibold text-slate-500">{'Fail'}:</span> <span className="font-mono text-slate-800">{datasetOverview.fileName}</span></p>
-                  <p><span className="font-semibold text-slate-500">{'Jumlah Baris'}:</span> <span className="font-bold text-slate-800">{datasetOverview.totalRows.toLocaleString()}</span></p>
-                </div>
-              </div>
-            )}
+            <TrainingFiles lang="bm" token={token} training={trainingModel} onRetrain={triggerRetrain} notify={showToast} />
 
             {/* Preview Table */}
             {datasetPreview && datasetPreview.rows.length > 0 && (

@@ -11,6 +11,11 @@ on:
     branches: [main]
     paths: ['ml/train/ets_[0-9]*.csv']
   workflow_dispatch:
+    inputs:
+      files:
+        description: 'Files to train with, for example: ets_2025.csv ets_2026.csv (empty = all)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -40,7 +45,11 @@ jobs:
         run: python ml/train/merge_uploads.py
 
       - name: Step 1 - Clean the data
-        run: python ml/train/clean_data.py
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          read -ra names <<< "$FILES"
+          python ml/train/clean_data.py "${names[@]}"
 
       - name: Step 2 - Train and test the model
         run: python ml/train/train.py ml/train/ets_cleaned.csv

@@ -84,7 +84,7 @@ function createSupabaseAdapter(supabase: SupabaseClient): AppDatabase {
       for (const stmt of statements) {
         const upper = stmt.toUpperCase();
         if (upper.startsWith('CREATE') || upper.startsWith('ALTER') || upper.startsWith('DROP')) {
-          console.warn('Schema changes not supported via exec_sql RPC. Run supabase_schema.sql in Supabase SQL Editor manually. Skipping:', stmt.slice(0, 80));
+          console.warn('Schema changes not supported via exec_sql RPC. Run supabase.sql in Supabase SQL Editor manually. Skipping:', stmt.slice(0, 80));
           continue;
         }
         if (upper.startsWith('INSERT') || upper.startsWith('UPDATE') || upper.startsWith('DELETE')) {
@@ -144,7 +144,7 @@ export async function getDB(): Promise<AppDatabase> {
     throw new Error(
 'Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY ' +
 '(or SUPABASE_SECRET_KEY) in your environment. ' +
-'Run supabase_schema.sql in your Supabase SQL Editor to set up the database schema.'
+'Run supabase.sql in your Supabase SQL Editor to set up the database schema.'
     );
   }
 

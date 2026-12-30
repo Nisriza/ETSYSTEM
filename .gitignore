@@ -18,7 +18,6 @@ ml/model.pkl.gz
 ml/model_daily.pkl
 ml/model_cols.pkl
 ml/model_metadata.json
-ml/predictions_by_date.csv
 
 ml/__pycache__/
 api/__pycache__/

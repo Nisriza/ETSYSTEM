@@ -4,10 +4,11 @@ All training code and historical CSVs now live in `ml/train/`.
 
 ## How to retrain
 
-1. On the website, log in as admin, open **Upload Dataset CSV** and upload the file with the new data.
-2. Open the **ML Model** tab and press **Retrain Model**.
-3. GitHub adds the rows to the right file (rows from 2027 go to `ets_2027.csv`), trains and tests the model, then saves it here.
-4. Vercel deploys the website again with the new model.
+1. On the website, log in as admin and open **Dataset Upload**. It lists the files in `ml/train`.
+2. If there is new data, choose one or more CSV files and press **Upload**.
+3. Tick the files to train with and press **Retrain**. The model learns only from the ticked files.
+4. GitHub adds the rows to the right file (rows from 2027 go to `ets_2027.csv`), trains and tests the model, then saves it here.
+5. Vercel deploys the website again with the new model.
 
 If a row repeats an old date, hour and route, the new number is used. Old rows are never removed.
 
@@ -36,6 +37,7 @@ If a file has many bad rows, or training fails, nothing is saved and the website
 - `ml/model_forest.bin.gz`, `ml/model_columns.json` - the trained model
 - `ml/route_coverage.json` - routes the model knows
 - `model_metadata.json` - scores shown on the admin page
+- `ml/predictions_by_date.csv` - actual and predicted passengers for each date; the admin can download it
 - `src/data/routeFacts.json` - recent train hours and popular routes, made by `ml/build_route_facts.py`
 
 ## Train on your own computer (optional)

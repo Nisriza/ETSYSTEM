@@ -1,10 +1,12 @@
 """Step 1 of training: clean the yearly files (ets_YYYY.csv).
 
-Usage:  python ml/train/clean_data.py
+Usage:  python ml/train/clean_data.py                              all files
+        python ml/train/clean_data.py ets_2025.csv ets_2026.csv    only these
 
 Input:   ml/train/ets_2020.csv, ets_2021.csv, ... (never changed)
 Output:  ml/train/ets_cleaned.csv       one clean file, used by train.py
-         ml/train/cleaning_summary.csv  rows removed from each file, and why
+         ml/train/cleaning_summary.csv  rows removed from each file, and why;
+                                        used_in_training = yes or no
 """
 import glob
 import os
@@ -99,12 +101,24 @@ def clean(df, check_year=True):
 
 
 def main():
-    result, summary = clean(read_files())
+    df = read_files()
+    names = sorted(df['file'].unique())
+    chosen = sys.argv[1:] or names
+    unknown = sorted(set(chosen) - set(names))
+    if unknown:
+        sys.exit(f'File not found in ml/train: {", ".join(unknown)}')
 
-    bad = summary.drop(columns=['original_rows', 'clean_rows', 'repeated_row']).sum(axis=1)
-    too_bad = summary.index[bad > summary['original_rows'] * MAX_BAD_SHARE].tolist()
+    # Every file is checked and listed, but only the chosen ones are used.
+    result, summary = clean(df)
+    summary.insert(0, 'used_in_training', ['yes' if name in chosen else 'no' for name in summary.index])
+    # Clean rows of ets_2026.csv always have a date in 2026.
+    result = result[result['date'].str[:4].isin([name[4:8] for name in chosen])]
 
-    summary.loc['TOTAL'] = summary.sum()
+    bad = summary.drop(columns=['used_in_training', 'original_rows', 'clean_rows', 'repeated_row']).sum(axis=1)
+    too_bad = summary.index[(summary['used_in_training'] == 'yes') & (bad > summary['original_rows'] * MAX_BAD_SHARE)].tolist()
+
+    total = summary.drop(columns='used_in_training').sum()
+    summary.loc['TOTAL'] = ['', *total]
     print(summary.to_string())
     if too_bad:
         sys.exit(f'Too many bad rows in {", ".join(too_bad)}. Fix the file and try again. The old model is kept.')

@@ -146,7 +146,8 @@ COMMENT ON COLUMN Destinations.distance_km IS 'Approximate straight-line distanc
 COMMENT ON COLUMN Destinations.source IS 'curated = verified on-file data, ai = Gemini-generated suggestion';
 COMMENT ON COLUMN Destinations.generated_at IS 'When an AI row was generated (7-day cache TTL)';
 
--- Imported historical ridership dataset used by analytics and retraining.
+-- Past passengers, used by the operator charts and reports. The data for
+-- training is not here: it is kept on GitHub (ml/train/ets_YYYY.csv).
 CREATE TABLE IF NOT EXISTS Ridership (
   id SERIAL PRIMARY KEY,
   date TEXT NOT NULL,
@@ -537,60 +538,7 @@ SELECT origin_id, destination_id FROM ets_pairs
 ON CONFLICT (origin_station_id, destination_station_id) DO NOTHING;
 
 -- ==========================================================
--- 4. PREDICTION RESULTS FOR THE LIVE WEBSITE
--- ==========================================================
--- Not used now: the website uses the model saved in GitHub (ml/README.md).
-
--- An older version of this system had a ModelVersions table with other columns.
--- Keep it under a new name (its rows are not deleted) and make the new one.
-DO $$
-BEGIN
-  IF to_regclass('public.modelversions') IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'modelversions' AND column_name = 'is_live'
-  ) THEN
-    ALTER TABLE ModelVersions RENAME TO ModelVersions_old;
-    ALTER TABLE ModelVersions_old ENABLE ROW LEVEL SECURITY;
-  END IF;
-END $$;
-
--- One row per update. Old rows are kept as a record of past training results.
-CREATE TABLE IF NOT EXISTS ModelVersions (
-  id SERIAL PRIMARY KEY,
-  trained_at TEXT NOT NULL,
-  mae NUMERIC,
-  rmse NUMERIC,
-  r2 NUMERIC,
-  total_records INTEGER,
-  prediction_count INTEGER NOT NULL DEFAULT 0,
-  is_live BOOLEAN NOT NULL DEFAULT FALSE,
-  metrics JSONB NOT NULL,
-  route_facts JSONB,
-  updated_by INTEGER REFERENCES Users(id) ON DELETE SET NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON COLUMN ModelVersions.is_live IS 'TRUE = the version the website is using now';
-COMMENT ON COLUMN ModelVersions.route_facts IS 'Popular routes and busy hours; kept for the live version only';
-
--- Predicted passengers for each route, day of the week and hour with a train.
-CREATE TABLE IF NOT EXISTS ModelPredictions (
-  id BIGSERIAL PRIMARY KEY,
-  version_id INTEGER NOT NULL REFERENCES ModelVersions(id) ON DELETE CASCADE,
-  origin TEXT NOT NULL,
-  destination TEXT NOT NULL,
-  weekday SMALLINT NOT NULL CHECK (weekday BETWEEN 1 AND 7),
-  hour SMALLINT NOT NULL CHECK (hour BETWEEN 0 AND 23),
-  predicted_ridership INTEGER NOT NULL,
-  std NUMERIC NOT NULL DEFAULT 0,
-  UNIQUE (version_id, origin, destination, weekday, hour)
-);
-
-COMMENT ON COLUMN ModelPredictions.origin IS 'Spelled as in the historical data (Ridership)';
-COMMENT ON COLUMN ModelPredictions.weekday IS '1 = Monday ... 7 = Sunday';
-
--- ==========================================================
--- 5. SECURITY
+-- 4. SECURITY
 -- ==========================================================
 -- Only the server (secret key) may run exec_sql. Without this, anyone with the
 -- public website key could read or change the database.
@@ -613,8 +561,6 @@ ALTER TABLE Holidays ENABLE ROW LEVEL SECURITY;
 ALTER TABLE UserGoogleCalendarTokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE UserGoogleCalendarEvents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE Reports ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ModelVersions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ModelPredictions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE Routes_backup_before_2027 ENABLE ROW LEVEL SECURITY;
 
 -- Tables left over from older versions. Not used now; kept, but blocked too.
@@ -622,7 +568,8 @@ DO $$
 DECLARE old_table TEXT;
 BEGIN
   FOREACH old_table IN ARRAY ARRAY['datasetstagingrows', 'googleaccounts', 'historicaldata',
-    'predictions', 'routeconnections', 'routeoutcomes'] LOOP
+    'modelpredictions', 'modelversions', 'modelversions_old', 'predictions', 'routeconnections',
+    'routeoutcomes'] LOOP
     IF to_regclass('public.' || old_table) IS NOT NULL THEN
       EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', old_table);
     END IF;
@@ -632,7 +579,7 @@ END $$;
 COMMIT;
 
 -- ==========================================================
--- 6. CHECK: expect 46 active stations; your other totals stay the same
+-- 5. CHECK: expect 46 active stations; your other totals stay the same
 -- ==========================================================
 SELECT 'Stations (active)' AS item, COUNT(*) AS total FROM Stations WHERE active
 UNION ALL SELECT 'Routes', COUNT(*) FROM Routes
@@ -642,6 +589,4 @@ UNION ALL SELECT 'Holidays', COUNT(*) FROM Holidays
 UNION ALL SELECT 'SavedTrips', COUNT(*) FROM SavedTrips
 UNION ALL SELECT 'Feedback', COUNT(*) FROM Feedback
 UNION ALL SELECT 'RouteSearches', COUNT(*) FROM RouteSearches
-UNION ALL SELECT 'PredictionResults', COUNT(*) FROM PredictionResults
-UNION ALL SELECT 'ModelVersions', COUNT(*) FROM ModelVersions
-UNION ALL SELECT 'ModelPredictions', COUNT(*) FROM ModelPredictions;
+UNION ALL SELECT 'PredictionResults', COUNT(*) FROM PredictionResults;

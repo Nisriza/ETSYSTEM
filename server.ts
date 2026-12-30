@@ -15,7 +15,8 @@ import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
 import {
-  getDataset, getGithubMetrics, getGithubTrainingStatus, getPreviewText, isGithubConnected, removeUploads, saveUpload, startGithubTraining,
+  getGithubMetrics, getGithubTrainingStatus, getPredictionsCsv, getPreviewText, getTrainingFiles, isGithubConnected, removeUploads, saveUpload,
+  startGithubTraining, stopGithubTraining, type TrainingFile,
 } from './src/lib/githubTraining.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
@@ -668,7 +669,7 @@ app.post('/api/auth/supabase', async (req, res) => {
     if (/column .*(supabase_uid|auth_provider|avatar_url|email)|does not exist/i.test(message)) {
       return res.status(500).json({
         error:
-          'Database schema missing. Run supabase_schema.sql in the Supabase SQL editor, then try again.',
+          'Database schema missing. Run supabase.sql in the Supabase SQL editor, then try again.',
       });
     }
     res.status(500).json({ error: 'Google sign-in failed. Please try again.' });
@@ -2199,33 +2200,24 @@ function hostedMlDisabled(res: any): boolean {
 const upload = multer({ storage: multer.memoryStorage() });
 const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
 
-// Everything the model trains on: yearly files plus admin uploads.
-function getTrainingDatasets(): { files: string[]; totalRows: number } {
-  const trainDir = path.resolve(process.cwd(), 'ml', 'train');
-  const files = listTrainingDatasets();
-  let totalRows = 0;
-  for (const f of files) {
-    try {
-      const content = fs.readFileSync(path.resolve(trainDir, f), 'utf8');
-      totalRows += Math.max(0, content.trim().split('\n').length - 1);
-    } catch { /* ignore unreadable file */ }
-  }
-  return { files, totalRows };
+// Everything the model can train on: yearly files plus admin uploads.
+async function listDataFiles(): Promise<TrainingFile[]> {
+  if (isGithubConnected()) return getTrainingFiles();
+  const uploads = new Set(listUploadedDatasets());
+  return listTrainingDatasets().map((name) => ({
+    name,
+    rows: Math.max(0, fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', name), 'utf8').trim().split('\n').length - 1),
+    used: false,
+    waiting: uploads.has(name),
+  }));
 }
 
 app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    if (isGithubConnected()) return res.json(await getDataset());
-    const { files, totalRows } = getTrainingDatasets();
-    if (files.length === 0) {
-      return res.json({ exists: false, fileName: null, totalRows: 0, uploadedFiles: 0 });
-    }
-    const fileName = files.length === 1
-      ? files[0]
-      : `${files.length} files (${files[0]} to ${files[files.length - 1]})`;
-    res.json({ exists: true, fileName, totalRows, uploadedFiles: listUploadedDatasets().length });
-  } catch { res.status(500).json({ error: 'Failed to read dataset metadata.' }); }
+    const files = await listDataFiles();
+    res.json({ exists: files.length > 0, files });
+  } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to read the dataset files.' }); }
 });
 
 /** YYYY-MM-DD, or day-first D/M/YYYY and D-M-YYYY, to YYYY-MM-DD. */
@@ -2294,7 +2286,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     let fileName = `ets_historical_${timestamp}.csv`;
 
     if (isGithubConnected()) {
-      fileName = await saveUpload(content);
+      fileName = await saveUpload(content, [...new Set(validRowsArr.map((l) => l.slice(0, 4)))].sort());
     } else {
       const trainDir = path.resolve(process.cwd(), 'ml', 'train');
       const historicalDir = path.resolve(process.cwd(), 'historical');
@@ -2352,13 +2344,11 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
     let content: string | null;
-    let totalRows = 0;
     if (isGithubConnected()) {
       content = await getPreviewText();
     } else {
-      const local = getTrainingDatasets();
-      totalRows = local.totalRows;
-      content = local.files.length ? fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', local.files[0]), 'utf8') : null;
+      const [first] = listTrainingDatasets();
+      content = first ? fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', first), 'utf8') : null;
     }
     if (!content) return res.json({ exists: false, rows: [], headers: [] });
     const lines = content.trim().split('\n');
@@ -2369,7 +2359,7 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
       headers.forEach((h, i) => { row[h] = vals[i] || ''; });
       return row;
     });
-    res.json({ exists: true, headers, rows: dataRows, totalRows });
+    res.json({ exists: true, headers, rows: dataRows });
   } catch { res.status(500).json({ error: 'Failed to preview dataset.' }); }
 });
 
@@ -2387,26 +2377,38 @@ app.get('/api/admin/model', authenticateToken, async (req: any, res) => {
   }
 });
 
+// Body: { files: ['ets_2026.csv', ...] }. Without it, every file is used.
 app.post('/api/admin/model/retrain', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (isGithubConnected()) {
-    try {
-      if (!(await startGithubTraining())) return res.status(409).json({ error: 'Training already in progress.' });
-      return res.json({ success: true, message: 'Training started on GitHub.' });
-    } catch (error: any) {
-      return res.status(502).json({ error: error.message });
-    }
-  }
-  if (hostedMlDisabled(res)) return;
-  if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
-  const { files } = getTrainingDatasets();
-  if (files.length === 0) return res.status(400).json({ error: 'No training dataset found. Upload a CSV file first.' });
+  if (!isGithubConnected() && hostedMlDisabled(res)) return;
   try {
-    startTraining();
-    res.json({ success: true, message: 'Training started in background.' });
+    const available = (await listDataFiles()).map((f) => f.name);
+    if (!available.length) return res.status(400).json({ error: 'No training dataset found. Upload a CSV file first.' });
+    const files: unknown = req.body?.files ?? available;
+    if (!Array.isArray(files) || !files.length || !files.every((f) => available.includes(f))) {
+      return res.status(400).json({ error: 'Choose at least one file from the list. Refresh the page if a file is missing.' });
+    }
+    if (isGithubConnected()) {
+      if (!(await startGithubTraining(files))) return res.status(409).json({ error: 'Training already in progress.' });
+    } else {
+      if (trainingState.isTraining) return res.status(409).json({ error: 'Training already in progress.' });
+      startTraining(files);
+    }
+    res.json({ success: true, message: 'Training started.' });
   } catch (error: any) {
     console.error('Failed to start training:', error);
-    res.status(500).json({ error: error.message || 'Failed to start training.' });
+    res.status(502).json({ error: error.message || 'Failed to start training.' });
+  }
+});
+
+app.post('/api/admin/model/stop', authenticateToken, async (req: any, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
+  if (!isGithubConnected()) return res.status(501).json({ error: 'Only training on GitHub can be stopped here.' });
+  try {
+    await stopGithubTraining();
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(502).json({ error: error.message });
   }
 });
 
@@ -2489,8 +2491,15 @@ app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res
 // PER-DATE DEMAND FORECAST — rewritten on every training run by ml/train/train.py
 app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  if (hostedMlDisabled(res)) return;
+  if (!isGithubConnected() && hostedMlDisabled(res)) return;
   try {
+    if (isGithubConnected()) {
+      const csv = await getPredictionsCsv();
+      if (!csv) return res.status(404).json({ error: 'No per-date prediction file yet. Run training first.' });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="ets_predictions_by_date.csv"');
+      return res.send(csv);
+    }
     if (!fs.existsSync(PREDICTIONS_CSV_PATH)) {
       return res.status(404).json({ error: 'No per-date prediction file yet. Run training first.' });
     }
@@ -2504,10 +2513,12 @@ app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) =
 app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
-    if (!fs.existsSync(PREDICTIONS_CSV_PATH)) {
+    const github = isGithubConnected();
+    const csv = github ? await getPredictionsCsv() : undefined;
+    if (csv === null || (!github && !fs.existsSync(PREDICTIONS_CSV_PATH))) {
       return res.json({ exists: false, rows: [] });
     }
-    const daily = getModelMetrics().daily;
+    const daily = (github ? await getGithubMetrics() : getModelMetrics())?.daily;
     res.json({
       exists: true,
       generatedAt: daily?.generatedAt ?? null,
@@ -2516,7 +2527,7 @@ app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, re
       dates: daily?.dates ?? null,
       thresholds: daily?.thresholds ?? null,
       holdoutMae: daily?.holdoutMae ?? null,
-      rows: getDailyPredictions(12),
+      rows: getDailyPredictions(12, csv),
     });
   } catch (error: any) {
     console.error('Per-date predictions summary error:', error?.message || error);
@@ -2636,7 +2647,7 @@ app.post('/api/ai/assistant', async (req, res) => {
 // ------------------------------------------
 // AI rows are cached in the existing Destinations table (source = 'ai'), so
 // serverless functions never write to disk and no new table is introduced.
-// Cache columns are part of the single supabase_schema.sql fresh-install file.
+// Cache columns are part of the single supabase.sql fresh-install file.
 // ==========================================
 const ATTRACTIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';

@@ -57,8 +57,9 @@ const listYearlyFiles = async () =>
   (await listFolder('ml/train')).filter((f) => /^ets_\d{4}\.csv$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
 
 /** Saves checked rows on GitHub. The next training adds them to ets_YYYY.csv. */
-export async function saveUpload(csv: string): Promise<string> {
-  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}.csv.gz`;
+export async function saveUpload(csv: string, years: string[]): Promise<string> {
+  // The years are in the name, so the page can show them before training.
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}_${years.join('_')}.csv.gz`;
   const res = await github(`contents/${UPLOADS}/${name}`, {
     method: 'PUT',
     body: JSON.stringify({
@@ -82,17 +83,36 @@ export async function removeUploads(): Promise<number> {
   return files.length;
 }
 
-export async function getDataset() {
+export interface TrainingFile {
+  name: string;
+  /** null = not counted yet */
+  rows: number | null;
+  /** The current model was trained with this file. */
+  used: boolean;
+  /** Has uploaded rows that are added when training starts. */
+  waiting: boolean;
+}
+
+export async function getTrainingFiles(): Promise<TrainingFile[]> {
   const [yearly, uploads, summary] = await Promise.all([
     listYearlyFiles(), listUploads(), readText('ml/train/cleaning_summary.csv'),
   ]);
-  const total = summary?.split(/\r?\n/).find((line) => line.startsWith('TOTAL,'));
-  return {
-    exists: yearly.length > 0,
-    fileName: yearly.length ? `${yearly.length} files (${yearly[0].name} to ${yearly[yearly.length - 1].name})` : null,
-    totalRows: Number(total?.split(',').pop()) || 0,
-    uploadedFiles: uploads.length,
-  };
+  // One line per file, made by clean_data.py in the last training.
+  const [header = [], ...lines] = (summary ?? '').trim().split(/\r?\n/).map((line) => line.split(','));
+  const usedColumn = header.indexOf('used_in_training');
+  const rowsColumn = header.indexOf('clean_rows');
+  const checked = new Map(lines.map((line) => [line[0], line]));
+  const waiting = new Set(uploads.flatMap((f) => f.name.split('_').slice(1).join('_').match(/\d{4}/g) ?? []).map((year) => `ets_${year}.csv`));
+
+  return [...new Set([...yearly.map((f) => f.name), ...waiting])].sort().map((name) => {
+    const line = checked.get(name);
+    return {
+      name,
+      rows: line ? Number(line[rowsColumn]) : null,
+      used: line?.[usedColumn] === 'yes',
+      waiting: waiting.has(name),
+    };
+  });
 }
 
 /** The first lines of the newest yearly file. */
@@ -107,18 +127,21 @@ export async function getGithubMetrics() {
   return text ? JSON.parse(text) : null;
 }
 
+/** Actual and predicted passengers for each date, made by the last training. */
+export const getPredictionsCsv = () => readText('ml/predictions_by_date.csv');
+
 async function latestRun(): Promise<GithubRun | null> {
   const res = await github(`actions/workflows/${WORKFLOW}/runs?per_page=1`);
   return res.ok ? (await res.json()).workflow_runs?.[0] ?? null : null;
 }
 
-/** Returns false when training is already running. */
-export async function startGithubTraining(): Promise<boolean> {
+/** Trains with these files only. Returns false when training is already running. */
+export async function startGithubTraining(files: string[]): Promise<boolean> {
   const before = await latestRun();
   if (before && before.status !== 'completed') return false;
   const res = await github(`actions/workflows/${WORKFLOW}/dispatches`, {
     method: 'POST',
-    body: JSON.stringify({ ref: 'main' }),
+    body: JSON.stringify({ ref: 'main', inputs: { files: files.join(' ') } }),
   });
   if (!res.ok) throw new Error('The training workflow was not found on GitHub.');
   // GitHub lists the new run a few seconds later. Wait, so that the page does
@@ -128,6 +151,13 @@ export async function startGithubTraining(): Promise<boolean> {
     if ((await latestRun())?.id !== before?.id) break;
   }
   return true;
+}
+
+/** Stops the training that is running or waiting. The old model is kept. */
+export async function stopGithubTraining(): Promise<void> {
+  const run = await latestRun();
+  if (!run || run.status === 'completed') return;
+  await github(`actions/runs/${run.id}/cancel`, { method: 'POST' });
 }
 
 /** Same shape as the local training state, so the page shows both the same way. */
@@ -146,7 +176,9 @@ export async function getGithubTrainingStatus() {
         .map((step) => `${step.name}${step.status === 'completed' ? (step.conclusion === 'success' ? ' - done' : ' - failed') : '...'}`)
     : ['Waiting for a GitHub computer...'];
   if (!status.isTraining && run.conclusion !== 'success') {
-    status.error = `Training on GitHub did not finish. The old model is still used. Details: ${run.html_url}`;
+    status.error = run.conclusion === 'cancelled'
+      ? 'Training was stopped. The old model is still used.'
+      : `Training on GitHub did not finish. The old model is still used. Details: ${run.html_url}`;
   }
   return status;
 }

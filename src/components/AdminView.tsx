@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
+import TrainingFiles from './TrainingFiles.tsx';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
   Users, MapPin, BarChart3, Calendar, Database, Cpu, Plus, Trash2, Edit, Save, 
@@ -7,7 +8,6 @@ import {
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
-import { gzipFile } from '../lib/gzipFile.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
@@ -106,12 +106,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Dataset Upload state
-  const [datasetOverview, setDatasetOverview] = useState<{ exists: boolean; fileName: string | null; totalRows: number; uploadedFiles?: number } | null>(null);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [uploadingCsv, setUploadingCsv] = useState(false);
-  const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[]; totalRows: number } | null>(null);
-  const [clearingDataset, setClearingDataset] = useState(false);
-  const [datasetExists, setDatasetExists] = useState(false);
+  const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[] } | null>(null);
 
   useEffect(() => {
     fetchSubTabData();
@@ -128,14 +123,10 @@ export default function AdminView({ user, token }: AdminViewProps) {
       resumeTraining();
       fetchModelMetrics();
       fetchDailySummary();
-      apiFetch('/api/admin/dataset', { headers: { 'Authorization': `Bearer ${token}` } })
-        .then(r => r.ok ? r.json() : null)
-        .then(d => setDatasetExists(d?.exists ?? false))
-        .catch(() => setDatasetExists(false));
     }
     if (activeSubTab === 'operators') fetchOperators();
     if (activeSubTab === 'stations') { fetchAdminStations(); fetchRouteConnections(); }
-    if (activeSubTab === 'dataset') { fetchDatasetOverview(); fetchDatasetPreview(); }
+    if (activeSubTab === 'dataset') { resumeTraining(); fetchDatasetPreview(); }
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -681,7 +672,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
     } catch {}
   };
 
-  const triggerRetrain = async () => {
+  const triggerRetrain = async (files: string[]) => {
+    setActiveSubTab('model');
     setTrainingModel(true);
     setTrainLogs(['Starting training...']);
     setTrainProgress(0);
@@ -692,7 +684,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
         headers: { 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}` 
-        }
+        },
+        body: JSON.stringify({ files })
       });
       const d = await res.json();
 
@@ -707,6 +700,12 @@ export default function AdminView({ user, token }: AdminViewProps) {
       console.error(e);
       setTrainingModel(false);
     }
+  };
+
+  const stopTraining = async () => {
+    if (!window.confirm('Stop this training? The website keeps the old model.')) return;
+    const res = await apiFetch('/api/admin/model/stop', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) alert((await res.json()).error);
   };
 
   const handleResetModel = async () => {
@@ -831,66 +830,11 @@ export default function AdminView({ user, token }: AdminViewProps) {
   };
 
   // ==================== DATASET UPLOAD ====================
-  const fetchDatasetOverview = async () => {
-    try {
-      const res = await apiFetch('/api/admin/dataset', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (res.ok) setDatasetOverview(await res.json());
-    } catch {}
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) setCsvFile(e.target.files[0]);
-  };
-
-  const handleUploadCsv = async () => {
-    if (!csvFile) return;
-    setUploadingCsv(true);
-    try {
-      const formData = new FormData();
-      formData.append('csv', await gzipFile(csvFile), `${csvFile.name}.gz`);
-      const res = await apiFetch('/api/admin/dataset/upload', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: formData
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        showToast(`Added ${saved.validRows.toLocaleString()} rows${saved.rejectedRows ? `, skipped ${saved.rejectedRows.toLocaleString()} bad or repeated rows` : ''}. Now retrain the model.`);
-        setCsvFile(null);
-        fetchDatasetOverview();
-      } else {
-        const data = await res.json();
-        alert(data.error || 'Upload failed.');
-      }
-    } catch { alert('Upload failed.'); }
-    finally { setUploadingCsv(false); }
-  };
-
   const fetchDatasetPreview = async () => {
     try {
       const res = await apiFetch('/api/admin/dataset/preview', { headers: { 'Authorization': `Bearer ${token}` } });
       if (res.ok) setDatasetPreview(await res.json());
     } catch {}
-  };
-
-  const handleClearDataset = async () => {
-    if (!confirm('Remove the files you uploaded from training? The original 2020-2026 data will stay.')) return;
-    setClearingDataset(true);
-    try {
-      const res = await apiFetch('/api/admin/dataset/clear', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        showToast('Uploaded files removed. Retrain to update the model.');
-        fetchDatasetOverview();
-        fetchDatasetPreview();
-      } else {
-        const data = await res.json();
-        alert(data.error || 'Failed to clear dataset.');
-      }
-    } catch { alert('Failed to clear dataset.'); }
-    finally { setClearingDataset(false); }
   };
 
   return (
@@ -1900,15 +1844,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
 
               <h4 className="font-display font-extrabold text-base mb-3 text-indigo-400">{'Random Forest Trainer'}</h4>
               <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-                {'Trains the model again on all data together, old and newly uploaded. This also updates train times and popular routes on this computer.'}
+                {'Trains a new model from zero with the files you choose. This also updates train times and popular routes.'}
               </p>
-
-              {!datasetExists && !trainingModel && (
-                <div className="mb-4 bg-amber-900/30 border border-amber-700/50 text-amber-300 px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {'Upload a dataset CSV first before retraining the model.'}
-                </div>
-              )}
 
               <div className="flex flex-col items-center justify-center gap-4">
                 <button
@@ -1917,14 +1854,19 @@ export default function AdminView({ user, token }: AdminViewProps) {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    triggerRetrain();
+                    setActiveSubTab('dataset');
                   }}
-                  disabled={trainingModel || !datasetExists}
+                  disabled={trainingModel}
                   className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-900/30 cursor-pointer disabled:opacity-50"
                 >
                   <Play className="h-4 w-4 text-white fill-white" />
-                  {'Retrain Model'}
+                  {'Choose Files & Retrain'}
                 </button>
+                {trainingModel && (
+                  <button type="button" onClick={stopTraining} className="border border-slate-500 text-slate-200 hover:bg-slate-800 px-6 py-2 rounded-xl text-xs font-bold transition cursor-pointer">
+                    {'Stop Training'}
+                  </button>
+                )}
 
                 <p className="text-[11px] text-slate-300 max-w-sm leading-relaxed">
                   {'Training runs on GitHub and takes a while. You can close this page. The website uses the new model a few minutes after training finishes.'}{' '}
@@ -2076,43 +2018,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
         {/* ==================== SUBTAB: DATASET UPLOAD ==================== */}
         {activeSubTab === 'dataset' && (
           <div className="max-w-5xl mx-auto space-y-6" id="admin-dataset-tab">
-            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <UploadCloud className="w-5 h-5 text-indigo-500" />
-                <h3 className="font-display text-lg font-bold text-slate-800">{'Upload Dataset CSV'}</h3>
-              </div>
-              <p className="text-xs text-slate-500 mb-4">{'Add a CSV file with new ridership data. It is added to the old data, not replacing it. If a row repeats an old date, hour and route, the new number is used. After uploading, go to the ML Model tab and click Retrain Model.'}</p>
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <input type="file" accept=".csv" onChange={handleFileChange} className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
-                  <button onClick={handleUploadCsv} disabled={uploadingCsv || !csvFile} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {uploadingCsv ? 'Uploading...' : 'Upload'}
-                  </button>
-                </div>
-                {csvFile && (
-                  <p className="text-[11px] text-slate-400 font-medium">{'Selected'}: {csvFile.name} ({(csvFile.size / 1024).toFixed(1)} KB)</p>
-                )}
-              </div>
-            </div>
-
-            {/* Current Dataset Info & Clear */}
-            {datasetOverview && datasetOverview.exists && (
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <FileSpreadsheet className="w-5 h-5 text-indigo-500" />
-                    <h3 className="font-display text-lg font-bold text-slate-800">{'Current Dataset'}</h3>
-                  </div>
-                  <button onClick={handleClearDataset} disabled={clearingDataset || !datasetOverview.uploadedFiles} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-                    {clearingDataset ? 'Clearing...' : 'Remove Uploaded Files'}
-                  </button>
-                </div>
-                <div className="space-y-1 text-sm mb-4">
-                  <p><span className="font-semibold text-slate-500">{'File'}:</span> <span className="font-mono text-slate-800">{datasetOverview.fileName}</span></p>
-                  <p><span className="font-semibold text-slate-500">{'Total Rows'}:</span> <span className="font-bold text-slate-800">{datasetOverview.totalRows.toLocaleString()}</span></p>
-                </div>
-              </div>
-            )}
+            <TrainingFiles lang="en" token={token} training={trainingModel} onRetrain={triggerRetrain} notify={showToast} />
 
             {/* Preview Table */}
             {datasetPreview && datasetPreview.rows.length > 0 && (

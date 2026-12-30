@@ -87,11 +87,12 @@ export interface DailyPredictionRow {
 /**
  * Reads the per-date prediction CSV written by `ml/train/train.py`.
  * `limit` returns only the most recent rows (the CSV is chronological).
+ * `csv` is the text of that file when it comes from GitHub.
  */
-export function getDailyPredictions(limit?: number): DailyPredictionRow[] {
+export function getDailyPredictions(limit?: number, csv?: string): DailyPredictionRow[] {
   try {
-    if (!fs.existsSync(PREDICTIONS_CSV_PATH)) return [];
-    const lines = fs.readFileSync(PREDICTIONS_CSV_PATH, 'utf8').trim().split('\n');
+    if (csv === undefined && !fs.existsSync(PREDICTIONS_CSV_PATH)) return [];
+    const lines = (csv ?? fs.readFileSync(PREDICTIONS_CSV_PATH, 'utf8')).trim().split('\n');
     const dataLines = lines.slice(1).filter(l => l.trim());
     const rows: DailyPredictionRow[] = [];
     for (const line of dataLines) {
@@ -254,7 +255,8 @@ export function listTrainingDatasets(): string[] {
   return [...yearly, ...listUploadedDatasets()];
 }
 
-export function startTraining(): void {
+/** `files`: train with these only. Default: every file. */
+export function startTraining(files?: string[]): void {
   if (trainingState.isTraining) return;
 
   const trainDir = TRAIN_DIR;
@@ -268,7 +270,7 @@ export function startTraining(): void {
 
   // Old and new data are always trained together, from scratch.
   try {
-    const csvFiles = listTrainingDatasets();
+    const csvFiles = listTrainingDatasets().filter((f) => !files || files.includes(f));
 
     if (csvFiles.length === 0) {
       trainingState.error = 'No dataset files found in ml/train/ folder.';
