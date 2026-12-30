@@ -1615,7 +1615,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                   <div>
                     <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Ramalan Permintaan Mengikut Tarikh'}</h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {'Satu baris setiap tarikh kalendar daripada set data latihan. Ditulis semula pada setiap latihan baharu.'}
+                      {'Jumlah penumpang semua tren ETS bagi setiap tarikh, dan bagi 90 hari akan datang. Dibuat semula pada setiap latihan.'}
                     </p>
                   </div>
                   <button
@@ -1649,7 +1649,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                 </div>
 
                 <p className="text-[10px] text-slate-500 font-semibold mb-3">
-                  {'Jalur permintaan harian'}: {'Rendah'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Sederhana'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'Tinggi'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Sangat Tinggi'} {'melebihinya'} {'(kuartil jumlah harian sebenar dalam set data latihan)'}
+                  {'Jalur permintaan harian'}: {'Rendah'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Sederhana'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'Tinggi'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Sangat Tinggi'} {'melebihinya'} {'(penumpang sehari, berbanding 120 hari terakhir)'}
                 </p>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-100">
@@ -1681,7 +1681,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terkini. CSV mengandungi setiap tarikh.'}</p>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terbaharu yang ada angka sebenar. CSV turut mengandungi semua tarikh lama dan 90 hari akan datang.'}</p>
               </div>
             )}
           </div>

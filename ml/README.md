@@ -23,6 +23,13 @@
 
 If a file has many bad rows, or training fails, no `ets_model.zip` is made and the website keeps the old model.
 
+## Level for one date
+
+Besides one route at one hour, the training also predicts the total of all ETS trains for each of the 90 days after the last date in the data.
+Low, Medium, High and Very High split the newest 120 days into four equal parts, so the level means "busy compared with recent days".
+Every training tests this four times: it hides 90 days, predicts them, and compares. Public holidays are not used yet.
+To move the 90 days forward, add newer data and train again.
+
 ## Add historical data
 
 On the website, open **Data & Model** and upload CSV files. The first line must be `date,time,origin,destination,ridership`.
@@ -37,8 +44,8 @@ These are inside `ets_model.zip`. The website puts them in place after the uploa
 
 - `ml/output/model_forest.bin.gz`, `ml/output/model_columns.json` - the trained model
 - `ml/output/route_coverage.json` - routes the model knows
-- `model_metadata.json` - scores shown on the admin page
-- `ml/output/predictions_by_date.csv` - actual and predicted passengers for each date; the admin can download it
+- `model_metadata.json` - scores shown on the admin page, and the level of each of the next 90 days
+- `ml/output/predictions_by_date.csv` - actual and predicted passengers for each date, then the next 90 days; the admin can download it
 - `src/data/routeFacts.json` - recent train hours and popular routes
 
 ## Data separation

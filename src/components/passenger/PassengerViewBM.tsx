@@ -8,6 +8,7 @@ import {
 import { apiFetch } from '../../lib/api.ts';
 import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from './TrainTimeSelect.tsx';
 import PopularRoutes from './PopularRoutes.tsx';
+import DayLevel from '../shared/DayLevel.tsx';
 import DemandInsight from './DemandInsight.tsx';
 import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
@@ -838,6 +839,7 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
                 </div>
               </div>
 
+              <DayLevel lang="bm" />
               <PopularRoutes lang="bm" />
             </div>
           </div>

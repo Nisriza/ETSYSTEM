@@ -5,7 +5,7 @@ export type DemandLevel = 'Low' | 'Medium' | 'High' | 'Very High';
 
 const LEVELS: DemandLevel[] = ['Low', 'Medium', 'High', 'Very High'];
 
-const LEVEL_COLORS: Record<DemandLevel, { text: string; bg: string; border: string; fill: string }> = {
+export const LEVEL_COLORS: Record<DemandLevel, { text: string; bg: string; border: string; fill: string }> = {
   Low: { text: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200', fill: 'bg-emerald-400' },
   Medium: { text: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200', fill: 'bg-amber-400' },
   High: { text: 'text-orange-700', bg: 'bg-orange-50', border: 'border-orange-200', fill: 'bg-orange-400' },

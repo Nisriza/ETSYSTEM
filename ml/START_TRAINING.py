@@ -97,6 +97,11 @@ def main():
     print(f'MAE       : {scores["mae"]}   (average mistake, in passengers)')
     print(f'RMSE      : {scores["rmse"]}')
     print(f'R2        : {scores["r2"]}   (1.0 is perfect)')
+    daily = scores['daily']
+    print(f'\nLevel for each date: {daily["forecast"][0]["date"]} to {daily["forecast"][-1]["date"]}')
+    if daily['percentOff'] is not None:
+        print(f'Daily totals are off by about {daily["percentOff"]}%. '
+              f'Same level {daily["sameLevel"]:.0f}%, same or next level {daily["nearLevel"]:.0f}%.')
     print(f'\nDONE. Upload this file on the website (Admin > Data & Model):\n{result}')
 
 

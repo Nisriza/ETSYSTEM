@@ -1,7 +1,7 @@
 """PART 2 of training: teach the Random Forest and measure how good it is.
 
     A. Route model   passengers on one route at one hour (used for predictions)
-    B. Daily model   total passengers on each date (the CSV on the admin page)
+    B. Daily model   total passengers on each date, and on the next 90 days
 """
 import numpy as np
 import pandas as pd
@@ -11,6 +11,8 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 TREES = 20
 TRAIN_SHARE = 0.8  # learn from the oldest 80%, test on the newest 20%
+FUTURE_DAYS = 90   # how many days after the last date get a level
+LEVEL_DAYS = 120   # a day is Low or High compared with the newest 120 days
 
 
 def measure(actual, predicted):
@@ -71,48 +73,90 @@ def fit_forest(X, y, table):
 
 # --------------------------------------------------------------- B. Daily model
 
-def daily_predictions(rows):
-    """One line per date: actual and predicted passengers, and the demand level."""
-    daily = rows.groupby('date', as_index=False)['ridership'].sum()
-    date = pd.to_datetime(daily['date'])
-    X = pd.DataFrame({
+def day_features(dates, first_date):
+    """What the daily model looks at."""
+    date = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
+    return pd.DataFrame({
         'year': date.dt.year,
         'month': date.dt.month,
         'day': date.dt.day,
         'day_of_week': date.dt.dayofweek,
         'day_of_year': date.dt.dayofyear,
-        'days_since_start': (date - date.min()).dt.days,
+        'days_since_start': (date - pd.Timestamp(first_date)).dt.days,
         'is_weekend': date.dt.dayofweek.isin([5, 6]).astype(int),
     })
+
+
+def level_limits(actual):
+    """Split the newest daily totals into four equal parts: Low to Very High."""
+    return [int(round(v)) for v in actual[-LEVEL_DAYS:].quantile([0.25, 0.5, 0.75])]
+
+
+def test_daily(X, y):
+    """Hide 90 days, predict them, compare with the real totals. Done four times."""
+    tests = []
+    for back in (0, 30, 60, 90):
+        end = len(y) - back
+        start = end - FUTURE_DAYS
+        if start < LEVEL_DAYS:  # not enough older dates to learn from
+            break
+        model = RandomForestRegressor(n_estimators=60, random_state=42, n_jobs=-1).fit(X[:start], y[:start])
+        actual, predicted = y[start:end], model.predict(X[start:end])
+        limits = level_limits(y[:start])
+        steps = np.abs(np.searchsorted(limits, predicted) - np.searchsorted(limits, actual))
+        tests.append({
+            **measure(actual, predicted),
+            'off': np.abs(predicted - actual).mean() / actual.mean() * 100,
+            'same': (steps == 0).mean() * 100,
+            'near': (steps <= 1).mean() * 100,
+        })
+    return pd.DataFrame(tests).mean() if tests else None
+
+
+def daily_predictions(rows):
+    """One line per date, then the next 90 days: predicted passengers and level."""
+    daily = rows.groupby('date', as_index=False)['ridership'].sum()
     y = daily['ridership']
+    X = day_features(daily['date'], daily['date'].iloc[0])
+    test = test_daily(X, y)
 
-    # Test on the newest dates, then learn from every date.
-    split = int(len(daily) * TRAIN_SHARE)
-    test_model = RandomForestRegressor(n_estimators=60, random_state=42, n_jobs=-1).fit(X[:split], y[:split])
-    scores = measure(y[split:], test_model.predict(X[split:]).round())
+    # The final model learns from every date, then also predicts the next 90 days.
     model = RandomForestRegressor(n_estimators=120, random_state=42, n_jobs=-1).fit(X, y)
-    predicted = model.predict(X).round().astype(int)
+    first_new = pd.Timestamp(daily['date'].iloc[-1]) + pd.Timedelta(days=1)
+    future = pd.Series(pd.date_range(first_new, periods=FUTURE_DAYS).strftime('%Y-%m-%d'))
+    dates = pd.concat([daily['date'], future], ignore_index=True)
+    predicted = model.predict(day_features(dates, daily['date'].iloc[0])).round().astype(int)
 
-    # The levels split the actual daily totals into four equal parts.
-    low, medium, high = (int(round(v)) for v in y.quantile([0.25, 0.5, 0.75]))
+    low, medium, high = level_limits(y)
     level = np.select([predicted <= low, predicted <= medium, predicted <= high], ['Low', 'Medium', 'High'], 'Very High')
+    # Future dates have no actual number yet, so those two columns stay empty.
+    actual = y.reindex(range(len(dates))).astype('Int64')
     table = pd.DataFrame({
-        'date': daily['date'],
-        'actual_ridership': y,
+        'date': dates,
+        'actual_ridership': actual,
         'predicted_ridership': predicted,
-        'error': predicted - y,
+        'error': predicted - actual,
         'demand_level': level,
     })
+    score = lambda name, digits=2: None if test is None else round(float(test[name]), digits)
     return table, {
         'dates': len(daily),
         'from': daily['date'].iloc[0],
         'to': daily['date'].iloc[-1],
-        'holdoutMae': scores['mae'],
-        'holdoutRmse': scores['rmse'],
-        'holdoutR2': scores['r2'],
-        'holdoutDates': len(daily) - split,
+        'holdoutMae': score('mae'),
+        'holdoutRmse': score('rmse'),
+        'holdoutR2': score('r2'),
+        'holdoutDates': 0 if test is None else FUTURE_DAYS,
+        'percentOff': score('off', 1),
+        'sameLevel': score('same', 0),
+        'nearLevel': score('near', 0),
         'generatedAt': pd.Timestamp.now().isoformat(),
         'thresholds': {'lowMax': low, 'mediumMax': medium, 'highMax': high},
+        # The website reads the level of a chosen date from here.
+        'forecast': [
+            {'date': row.date, 'passengers': int(row.predicted_ridership), 'level': row.demand_level}
+            for row in table[len(daily):].itertuples()
+        ],
     }
 
 
@@ -131,7 +175,7 @@ def run(rows):
     print('2/3  Training the final model with all rows...')
     forest = fit_forest(X, y, table)
 
-    print('3/3  Predicting the total for each date...')
+    print('3/3  Predicting the total for each date and the next 90 days...')
     daily, daily_scores = daily_predictions(rows)
 
     scores.update({

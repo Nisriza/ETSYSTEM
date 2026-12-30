@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import RidershipAnalytics from './RidershipAnalytics.tsx';
+import DayLevel from '../shared/DayLevel.tsx';
 import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from '../passenger/TrainTimeSelect.tsx';
 
 // The map library is only downloaded when this page needs it.
@@ -612,6 +613,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
 
             {/* Sidebar */}
             <div className="space-y-6" id="predict-sidebar">
+              <DayLevel lang="en" />
               <div className="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm p-5" id="holidays-card">
                 <div className="flex items-center gap-2 mb-2">
                   <CalendarDays className="w-4 h-4 text-amber-600" />

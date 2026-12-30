@@ -857,6 +857,12 @@ app.get('/api/routes/popular', async (_req, res) => {
   res.json(getPopularRoutes(3));
 });
 
+// Expected crowd of all ETS trains on each of the next days. It comes with the uploaded model.
+app.get('/api/forecast/days', (_req, res) => {
+  const daily = getModelMetrics().daily;
+  res.json({ percentOff: daily?.percentOff ?? null, days: daily?.forecast ?? [] });
+});
+
 // Trains a passenger can pick on a route, instead of typing any time.
 app.get('/api/routes/times', async (req, res) => {
   const origin = String(req.query.origin || '').trim();

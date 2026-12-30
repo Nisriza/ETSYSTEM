@@ -10,12 +10,17 @@ export interface DailyPredictionMetrics {
   dates: number;
   from: string;
   to: string;
-  holdoutMae: number;
-  holdoutRmse: number;
-  holdoutR2: number;
+  /** null when the data is too short to test. */
+  holdoutMae: number | null;
+  holdoutRmse: number | null;
+  holdoutR2: number | null;
   holdoutDates: number;
   generatedAt: string;
   thresholds: { lowMax: number; mediumMax: number; highMax: number };
+  /** How far the daily totals were off in the test, in percent. */
+  percentOff?: number | null;
+  /** The 90 days after the last date in the data. Models made before this was added have none. */
+  forecast?: { date: string; passengers: number; level: DemandLevel }[];
 }
 
 export interface ModelMetrics {
@@ -57,15 +62,16 @@ export function getModelMetrics(): ModelMetrics {
 
 export interface DailyPredictionRow {
   date: string;
-  actual_ridership: number;
+  /** null for a future date. */
+  actual_ridership: number | null;
   predicted_ridership: number;
-  error: number;
+  error: number | null;
   demand_level: 'Low' | 'Medium' | 'High' | 'Very High';
 }
 
 /**
  * Reads the per-date prediction CSV made by the training.
- * `limit` returns only the most recent rows (the CSV is chronological).
+ * `limit` returns only the most recent rows with a real number (the CSV is chronological).
  */
 export function getDailyPredictions(limit: number, csv: string): DailyPredictionRow[] {
   try {
@@ -74,7 +80,7 @@ export function getDailyPredictions(limit: number, csv: string): DailyPrediction
     const rows: DailyPredictionRow[] = [];
     for (const line of dataLines) {
       const [date, actual, predicted, error, level] = line.split(',').map(v => v.trim());
-      if (!date) continue;
+      if (!date || !actual) continue;
       rows.push({
         date,
         actual_ridership: parseInt(actual, 10) || 0,
