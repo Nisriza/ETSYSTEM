@@ -249,7 +249,7 @@ export default function OperatorViewBM({ user, token }: OperatorViewProps) {
         showToast('Bukti kelayakan keselamatan dikemas kini.');
       } else {
         if (res.status === 403 || res.status === 401) { handleSessionError(res); return; }
-        setPassError(data.error || 'Gagal mengemas kini kata laluan.');
+        setPassError(data.error_bm || data.error || 'Gagal mengemas kini kata laluan.');
       }
     } catch { setPassError('Ralat rangkaian.'); }
     finally { setChangingPass(false); }

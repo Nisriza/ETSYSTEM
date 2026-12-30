@@ -163,7 +163,7 @@ export default function PassengerViewBM({ user, token, onRequestLogin }: Passeng
         setConfirmPassword('');
         showToast('Bukti kelayakan keselamatan berjaya dikemas kini.');
       } else {
-        setPassError(data.error || 'Gagal mengemas kini kata laluan.');
+        setPassError(data.error_bm || data.error || 'Gagal mengemas kini kata laluan.');
       }
     } catch (e) {
       setPassError('Ralat rangkaian atau pelayan tidak dapat dicapai.');

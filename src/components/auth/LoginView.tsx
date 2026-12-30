@@ -67,21 +67,9 @@ const COPY = {
     errGuest: 'Failed to start guest session.',
     errNetwork: 'Network error. Please try again.',
     registrationSuccess: 'Registration successful! Logging you in...',
-    forgotTitle: 'Reset Password',
-    forgotIntro: 'Enter your username to set a new password.',
-    forgotUsername: 'Username',
-    forgotUsernamePlaceholder: 'Your username',
-    forgotNew: 'New Password',
-    forgotNewPlaceholder: 'Min 8 chars, uppercase, lowercase, number, symbol',
-    forgotConfirm: 'Confirm New Password',
-    forgotConfirmPlaceholder: 'Re-enter new password',
-    forgotSubmit: 'Reset Password',
-    forgotSubmitting: 'Resetting...',
-    cancel: 'Cancel',
-    forgotErrFields: 'Please fill in all fields.',
-    forgotErrMatch: 'Passwords do not match.',
-    forgotErrFailed: 'Failed to reset password.',
-    forgotSuccess: 'Password reset successfully!',
+    forgotTitle: 'Forgot your password?',
+    forgotIntro: 'For your safety, a password cannot be reset here. Please contact the ETS system admin.',
+    close: 'Close',
     guestTitle: 'Welcome, Guest!',
     guestIntro: 'Would you like a quick step-by-step tutorial on how to predict ridership?',
     guestYes: 'Yes, start tutorial',
@@ -132,21 +120,9 @@ const COPY = {
     errGuest: 'Gagal memulakan sesi tetamu.',
     errNetwork: 'Ralat rangkaian. Sila cuba lagi.',
     registrationSuccess: 'Pendaftaran berjaya! Log masuk...',
-    forgotTitle: 'Set Semula Kata Laluan',
-    forgotIntro: 'Masukkan nama pengguna anda untuk menetapkan kata laluan baharu.',
-    forgotUsername: 'Nama Pengguna',
-    forgotUsernamePlaceholder: 'Nama pengguna anda',
-    forgotNew: 'Kata Laluan Baru',
-    forgotNewPlaceholder: 'Minimum 8 aksara, huruf besar, huruf kecil, nombor, simbol',
-    forgotConfirm: 'Sahkan Kata Laluan Baru',
-    forgotConfirmPlaceholder: 'Masukkan semula kata laluan baru',
-    forgotSubmit: 'Set Semula Kata Laluan',
-    forgotSubmitting: 'Menyet semula...',
-    cancel: 'Batal',
-    forgotErrFields: 'Sila isi semua medan.',
-    forgotErrMatch: 'Kata laluan tidak sepadan.',
-    forgotErrFailed: 'Gagal menyet semula kata laluan.',
-    forgotSuccess: 'Kata laluan berjaya diset semula!',
+    forgotTitle: 'Lupa kata laluan?',
+    forgotIntro: 'Demi keselamatan, kata laluan tidak boleh diset semula di sini. Sila hubungi admin sistem ETS.',
+    close: 'Tutup',
     guestTitle: 'Selamat Datang, Tetamu!',
     guestIntro: 'Adakah anda ingin melihat tutorial ringkas langkah demi langkah cara meramal jumlah penumpang?',
     guestYes: 'Ya, mula tutorial',
@@ -175,9 +151,6 @@ export default function LoginView({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [forgotUsername, setForgotUsername] = useState('');
-  const [forgotNewPassword, setForgotNewPassword] = useState('');
-  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
   const [guestPrompt, setGuestPrompt] = useState(false);
 
   // Surface a Google redirect failure that happened outside this component.
@@ -281,7 +254,7 @@ export default function LoginView({
         const data = await response.json();
 
         if (!response.ok) {
-          setErrorMsg(data.error || c.errInvalid);
+          setErrorMsg((language === 'bm' && data.error_bm) || data.error || c.errInvalid);
           setLoading(false);
           return;
         }
@@ -291,48 +264,6 @@ export default function LoginView({
     } catch (err) {
       console.error('Submit handling error:', err);
       setErrorMsg(c.errNetworkServer);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleForgotPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
-    if (!forgotUsername.trim() || !forgotNewPassword.trim()) {
-      setErrorMsg(c.forgotErrFields);
-      return;
-    }
-
-    if (forgotNewPassword !== forgotConfirmPassword) {
-      setErrorMsg(c.forgotErrMatch);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await apiFetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: forgotUsername.toLowerCase().trim(),
-          newPassword: forgotNewPassword,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSuccessMsg(data.message || c.forgotSuccess);
-        setForgotUsername('');
-        setForgotNewPassword('');
-        setForgotConfirmPassword('');
-        setIsForgot(false);
-      } else {
-        setErrorMsg(data.error || c.forgotErrFailed);
-      }
-    } catch {
-      setErrorMsg(c.errNetwork);
     } finally {
       setLoading(false);
     }
@@ -629,64 +560,13 @@ export default function LoginView({
             <h3 className="mb-1 font-display text-base font-extrabold text-[#111827]">{c.forgotTitle}</h3>
             <p className="mb-4 text-xs text-slate-500">{c.forgotIntro}</p>
 
-            {errorMsg && (
-              <div className="mb-3 rounded-xl border border-red-100 bg-red-50 p-3 text-xs font-medium text-[#ef4444]">{errorMsg}</div>
-            )}
-            {successMsg && (
-              <div className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs font-medium text-[#10b981]">{successMsg}</div>
-            )}
-            <form onSubmit={handleForgotPassword} className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-500">{c.forgotUsername}</label>
-                <input
-                  type="text"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#3162a6] focus:outline-none"
-                  placeholder={c.forgotUsernamePlaceholder}
-                  value={forgotUsername}
-                  onChange={(e) => setForgotUsername(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-500">{c.forgotNew}</label>
-                <input
-                  type="password"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#3162a6] focus:outline-none"
-                  placeholder={c.forgotNewPlaceholder}
-                  value={forgotNewPassword}
-                  onChange={(e) => setForgotNewPassword(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-500">{c.forgotConfirm}</label>
-                <input
-                  type="password"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#3162a6] focus:outline-none"
-                  placeholder={c.forgotConfirmPlaceholder}
-                  value={forgotConfirmPassword}
-                  onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex-1 cursor-pointer rounded-xl bg-[#3162a6] py-2.5 text-xs font-bold text-white transition hover:bg-[#27508a] disabled:opacity-50"
-                >
-                  {loading ? c.forgotSubmitting : c.forgotSubmit}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsForgot(false);
-                    resetAlerts();
-                  }}
-                  className="flex-1 cursor-pointer rounded-xl bg-slate-100 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-200"
-                >
-                  {c.cancel}
-                </button>
-              </div>
-            </form>
+            <button
+              type="button"
+              onClick={() => setIsForgot(false)}
+              className="w-full cursor-pointer rounded-xl bg-[#3162a6] py-2.5 text-xs font-bold text-white transition hover:bg-[#27508a]"
+            >
+              {c.close}
+            </button>
           </div>
         </div>
       )}

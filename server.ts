@@ -13,6 +13,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { gunzipSync, gzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
+import { TOO_MANY, clearWrong, countWrong, isBlocked, visitorAddress } from './src/lib/passwordAttempts.ts';
 import { getMonths, getPastRidership, monthKey } from './src/lib/pastRidership.ts';
 import { predictRidership, getModelMetrics, getDailyPredictions } from './src/lib/predictor.ts';
 import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
@@ -316,10 +317,16 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Username and password are required.' });
     }
 
+    // 5 wrong passwords for one account, or 20 for any accounts, from one place.
+    const visitor = visitorAddress(req);
+    const account = `${visitor}|${String(username).toLowerCase().trim()}`;
+    if (isBlocked(account, 5) || isBlocked(visitor, 20)) return res.status(429).json(TOO_MANY);
+
     const db = await getDB();
     const user = await db.get('SELECT * FROM Users WHERE username = ?', [username.toLowerCase().trim()]);
 
     if (!user) {
+      countWrong(account, visitor);
       return res.status(400).json({ error: 'Invalid username or password.' });
     }
 
@@ -341,8 +348,10 @@ app.post('/api/auth/login', async (req, res) => {
 
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) {
+      countWrong(account, visitor);
       return res.status(400).json({ error: 'Invalid username or password.' });
     }
+    clearWrong(account);
 
     // Generate a signed, self-contained session token (works across Vercel functions)
     const sessionUser: SessionUser = {
@@ -698,8 +707,11 @@ app.post('/api/user/change-password', authenticateToken, blockGuests, async (req
     }
 
     // Compare with current password hash
+    const attempts = `user|${user.id}`;
+    if (isBlocked(attempts, 5)) return res.status(429).json(TOO_MANY);
     const match = await bcrypt.compare(oldPassword, user.password_hash);
     if (!match) {
+      countWrong(attempts);
       return res.status(400).json({ error: 'The old password you entered is incorrect.' });
     }
 
@@ -727,40 +739,6 @@ app.post('/api/user/change-password', authenticateToken, blockGuests, async (req
   }
 });
 
-app.post('/api/auth/forgot-password', async (req, res) => {
-  try {
-    const { username, newPassword } = req.body;
-    if (!username || !newPassword) {
-      return res.status(400).json({ error: 'Username and new password are required.' });
-    }
-
-    const db = await getDB();
-    const user = await db.get('SELECT * FROM Users WHERE username = ?', [username.toLowerCase().trim()]);
-    if (!user) {
-      return res.status(404).json({ error: 'No account found with that username.' });
-    }
-
-    const hasUppercase = /[A-Z]/.test(newPassword);
-    const hasLowercase = /[a-z]/.test(newPassword);
-    const hasNumber = /[0-9]/.test(newPassword);
-    const hasSymbol = /[^A-Za-z0-9]/.test(newPassword);
-    const hasMinLength = newPassword.length >= 8;
-    if (!hasMinLength || !hasUppercase || !hasLowercase || !hasNumber || !hasSymbol) {
-      return res.status(400).json({
-        error: 'Password must be at least 8 characters long and contain: uppercase, lowercase, number, and special character.'
-      });
-    }
-
-    const newHash = await bcrypt.hash(newPassword, 10);
-    await db.run('UPDATE Users SET password_hash = ? WHERE id = ?', [newHash, user.id]);
-
-    res.json({ success: true, message: 'Password has been reset. You can now log in with your new password.' });
-  } catch (error) {
-    console.error('Forgot password error:', error);
-    res.status(500).json({ error: 'Failed to reset password due to a system error.' });
-  }
-});
-
 app.post('/api/user/delete-account', authenticateToken, blockGuests, async (req: any, res) => {
   try {
     const db = await getDB();
@@ -776,8 +754,11 @@ app.post('/api/user/delete-account', authenticateToken, blockGuests, async (req:
     if (!password) {
       return res.status(400).json({ error: 'Current password is required to delete account.' });
     }
+    const attempts = `user|${user.id}`;
+    if (isBlocked(attempts, 5)) return res.status(429).json(TOO_MANY);
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) {
+      countWrong(attempts);
       return res.status(400).json({ error: 'Password is incorrect.' });
     }
 

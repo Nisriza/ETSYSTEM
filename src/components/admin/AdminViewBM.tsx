@@ -612,7 +612,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
         setPasswordMsg({ ok: true, text: data.message || 'Kata laluan berjaya ditukar.' });
         setProfileOldPw(''); setProfileNewPw(''); setProfileConfirmPw('');
       } else {
-        setPasswordMsg({ ok: false, text: data.error || 'Gagal menukar kata laluan.' });
+        setPasswordMsg({ ok: false, text: data.error_bm || data.error || 'Gagal menukar kata laluan.' });
       }
     } catch { setPasswordMsg({ ok: false, text: 'Ralat rangkaian.' }); }
     finally { setSavingPassword(false); }
