@@ -12,6 +12,19 @@
 
 BEGIN;
 
+-- An older version of this system had a ModelVersions table with other columns.
+-- Keep it under a new name (its rows are not deleted) and make the new one.
+DO $$
+BEGIN
+  IF to_regclass('public.modelversions') IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'modelversions' AND column_name = 'is_live'
+  ) THEN
+    ALTER TABLE ModelVersions RENAME TO ModelVersions_old;
+    ALTER TABLE ModelVersions_old ENABLE ROW LEVEL SECURITY;
+  END IF;
+END $$;
+
 -- One row per update. Old rows are kept as a record of past training results.
 CREATE TABLE IF NOT EXISTS ModelVersions (
   id SERIAL PRIMARY KEY,
