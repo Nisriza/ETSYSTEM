@@ -3,11 +3,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../types.ts';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
-  Users, MapPin, BarChart3, Calendar, Database, Cpu, Plus, Trash2, Edit, Save, 
+  Users, MapPin, BarChart3, Database, Cpu, Plus, Trash2, Edit, Save, 
   RotateCw, RefreshCw, CheckCircle2, ChevronRight, Sparkles, Server, 
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
-import { apiFetch, apiUrl } from '../lib/api.ts';
+import { apiFetch } from '../lib/api.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
@@ -326,16 +326,6 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       showToast('Penyelarasan cuti gagal. Sila semak sambungan pelayan.');
     } finally {
       setSyncingHolidays(false);
-    }
-  };
-
-  const handleCopyHolidayFeed = async () => {
-    const feedUrl = new URL(apiUrl('/api/holidays.ics'), window.location.origin).href;
-    try {
-      await navigator.clipboard.writeText(feedUrl);
-      showToast('URL suapan cuti disalin. Dalam Google Calendar pilih Other calendars → From URL.');
-    } catch {
-      window.prompt('Salin URL suapan cuti ini:', feedUrl);
     }
   };
 
@@ -1308,20 +1298,8 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   className="w-full flex items-center justify-center gap-2 border border-[#b6d3ea] bg-[#d9e8f5]/40 hover:bg-[#d9e8f5] text-[#3162a6] rounded-xl py-2 text-xs font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {syncingHolidays ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
-                  {syncingHolidays ? 'Menyelaras...' : `Selaras Cuti ${holidayYear()}`}
+                  {syncingHolidays ? 'Menyelaras...' : 'Selaras Cuti'}
                 </button>
-                <button
-                  id="btn-holiday-feed"
-                  type="button"
-                  onClick={handleCopyHolidayFeed}
-                  className="mt-2 w-full flex items-center justify-center gap-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-xl py-2 text-xs font-bold transition cursor-pointer"
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                  {'Salin URL suapan Google Calendar'}
-                </button>
-                <p className="mt-2 text-[10px] text-slate-400 leading-relaxed">
-                  {'Dalam Google Calendar pilih Other calendars → From URL dan tampal pautan ini. Suapan memaparkan setiap cuti dalam jadual ini.'}
-                </p>
               </div>
             </div>
 

@@ -7,7 +7,7 @@ import {
   RotateCw, RefreshCw, CheckCircle2, ChevronRight, Sparkles, Server, 
   BarChart, Lock, AlertCircle, AlertTriangle, Play, Loader2, DownloadCloud, Settings, UploadCloud, FileSpreadsheet
 } from 'lucide-react';
-import { apiFetch, apiUrl } from '../lib/api.ts';
+import { apiFetch } from '../lib/api.ts';
 import { holidayYear } from '../lib/holidayYear.ts';
 
 interface AdminViewProps {
@@ -327,16 +327,6 @@ export default function AdminView({ user, token }: AdminViewProps) {
       showToast('Holiday sync failed. Check the server connection.');
     } finally {
       setSyncingHolidays(false);
-    }
-  };
-
-  const handleCopyHolidayFeed = async () => {
-    const feedUrl = new URL(apiUrl('/api/holidays.ics'), window.location.origin).href;
-    try {
-      await navigator.clipboard.writeText(feedUrl);
-      showToast('Holiday feed URL copied. In Google Calendar use Other calendars → From URL.');
-    } catch {
-      window.prompt('Copy this holiday feed URL:', feedUrl);
     }
   };
 
@@ -1309,20 +1299,8 @@ export default function AdminView({ user, token }: AdminViewProps) {
                   className="w-full flex items-center justify-center gap-2 border border-[#b6d3ea] bg-[#d9e8f5]/40 hover:bg-[#d9e8f5] text-[#3162a6] rounded-xl py-2 text-xs font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {syncingHolidays ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
-                  {syncingHolidays ? 'Syncing...' : `Sync ${holidayYear()} Holidays`}
+                  {syncingHolidays ? 'Syncing...' : 'Sync Holidays'}
                 </button>
-                <button
-                  id="btn-holiday-feed"
-                  type="button"
-                  onClick={handleCopyHolidayFeed}
-                  className="mt-2 w-full flex items-center justify-center gap-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-xl py-2 text-xs font-bold transition cursor-pointer"
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                  {'Copy Google Calendar feed URL'}
-                </button>
-                <p className="mt-2 text-[10px] text-slate-400 leading-relaxed">
-                  {'In Google Calendar choose Other calendars → From URL and paste this link. The feed reflects every holiday in this table.'}
-                </p>
               </div>
             </div>
 
