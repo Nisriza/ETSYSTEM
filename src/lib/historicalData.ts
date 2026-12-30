@@ -32,13 +32,6 @@ export async function getDataFiles(): Promise<DataFile[]> {
 
 export const readDataFile = (name: string) => readFile(`${FOLDER}/${name}`);
 
-/** The first lines of the newest file. */
-export async function getPreviewText(): Promise<string | null> {
-  const newest = (await listNames()).pop();
-  // About 50 rows.
-  return newest ? (await readFile(`${FOLDER}/${newest}`, 8000))?.toString('utf8') ?? null : null;
-}
-
 /**
  * Adds checked rows (date,hour,origin,destination,ridership) to the file of
  * their year. Old rows stay. If a row repeats an old date, hour and route, the

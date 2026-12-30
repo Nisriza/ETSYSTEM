@@ -3,7 +3,7 @@ import { User, Holiday, Station, RouteConnection, OperatorRecord } from '../../t
 import DataAndModel from './DataAndModel.tsx';
 import PredictionChart, { type DailyPredictions } from './PredictionChart.tsx';
 import {
-  Users, MapPin, BarChart3, Database, Plus, Trash2, Edit, Save, 
+  Users, MapPin, BarChart3, Plus, Trash2, Edit, Save, 
   RotateCw, RefreshCw, CheckCircle2, ChevronRight, Sparkles, Server, 
   BarChart, Lock, AlertCircle, AlertTriangle, Loader2, DownloadCloud, Settings
 } from 'lucide-react';
@@ -102,9 +102,6 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
   const [deletePassword, setDeletePassword] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
 
-  // Dataset Upload state
-  const [datasetPreview, setDatasetPreview] = useState<{ headers: string[]; rows: Record<string, string>[] } | null>(null);
-
   useEffect(() => {
     fetchSubTabData();
   }, [activeSubTab]);
@@ -118,7 +115,7 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
     if (activeSubTab === 'holidays') fetchHolidays();
     if (activeSubTab === 'operators') fetchOperators();
     if (activeSubTab === 'stations') { fetchAdminStations(); fetchRouteConnections(); }
-    if (activeSubTab === 'dataset') { fetchDailySummary(); fetchDatasetPreview(); }
+    if (activeSubTab === 'dataset') fetchDailySummary();
   };
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -639,14 +636,6 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
       }
     } catch { alert('Ralat rangkaian.'); }
     finally { setDeletingAccount(false); setShowDeleteConfirm(false); }
-  };
-
-  // ==================== MUAT NAIK SET DATA ====================
-  const fetchDatasetPreview = async () => {
-    try {
-      const res = await apiFetch('/api/admin/dataset/preview', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (res.ok) setDatasetPreview(await res.json());
-    } catch {}
   };
 
   return (
@@ -1688,38 +1677,6 @@ export default function AdminViewBM({ user, token }: AdminViewProps) {
                   </table>
                 </div>
                 <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terkini. CSV mengandungi setiap tarikh.'}</p>
-              </div>
-            )}
-
-            {/* Preview Table */}
-            {datasetPreview && datasetPreview.rows.length > 0 && (
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 overflow-x-auto">
-                <div className="flex items-center gap-2 mb-4">
-                  <Database className="w-5 h-5 text-indigo-500" />
-                  <h3 className="font-display text-lg font-bold text-slate-800">{'Pratonton Data (50 Baris Pertama)'}</h3>
-                </div>
-                <div className="overflow-x-auto max-h-96 overflow-y-auto border border-slate-200 rounded-xl">
-                  <table className="min-w-full text-xs font-mono">
-                    <thead className="bg-slate-50 sticky top-0">
-                      <tr>
-                        <th className="px-3 py-2 text-left font-extrabold text-slate-500 border-b border-slate-200 whitespace-nowrap">#</th>
-                        {datasetPreview.headers.map((h) => (
-                          <th key={h} className="px-3 py-2 text-left font-extrabold text-slate-500 border-b border-slate-200 whitespace-nowrap">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {datasetPreview.rows.map((row, i) => (
-                        <tr key={i} className="hover:bg-slate-50 even:bg-slate-50/50">
-                          <td className="px-3 py-1.5 border-b border-slate-100 text-slate-400">{i + 1}</td>
-                          {datasetPreview.headers.map((h) => (
-                            <td key={h} className="px-3 py-1.5 border-b border-slate-100 text-slate-700 whitespace-nowrap">{row[h]}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </div>
             )}
           </div>

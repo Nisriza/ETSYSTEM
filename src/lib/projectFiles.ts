@@ -64,10 +64,10 @@ export async function listFolder(folder: string): Promise<string[]> {
   return res.status === 404 ? [] : (await res.json()).map((f: { name: string }) => f.name);
 }
 
-/** null when the file does not exist. `firstBytes`: read only the start. */
-export async function readFile(file: string, firstBytes?: number): Promise<Buffer | null> {
+/** null when the file does not exist. */
+export async function readFile(file: string): Promise<Buffer | null> {
   if (!usesGithub()) return fs.existsSync(localPath(file)) ? fs.readFileSync(localPath(file)) : null;
-  const res = await github(`contents/${file}?ref=main`, firstBytes ? { headers: { Range: `bytes=0-${firstBytes - 1}` } } : {}, true);
+  const res = await github(`contents/${file}?ref=main`, {}, true);
   return res.status === 404 ? null : Buffer.from(await res.arrayBuffer());
 }
 

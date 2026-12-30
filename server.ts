@@ -15,7 +15,7 @@ import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { predictRidership, getModelMetrics, getDailyPredictions } from './src/lib/predictor.ts';
 import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
-import { addRows, getDataFiles, getPreviewText, isDataFile, readDataFile } from './src/lib/historicalData.ts';
+import { addRows, getDataFiles, isDataFile, readDataFile } from './src/lib/historicalData.ts';
 import { PackageError, readModelPackage } from './src/lib/modelPackage.ts';
 import { getBusiestTime, getPopularRoutes, getRouteTimes } from './src/lib/trainTimes.ts';
 import { toDatasetStation } from './src/lib/stationNames.ts';
@@ -2298,25 +2298,6 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     res.json({ success: true, files, totalRows, validRows, rejectedRows, versionId, checksum });
   } catch (error: any) { res.status(500).json({ error: error.message || 'Failed to upload dataset.' }); }
 });
-
-app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
-  try {
-    const content = await getPreviewText();
-    if (!content) return res.json({ exists: false, rows: [], headers: [] });
-    const lines = content.trim().split('\n');
-    const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-    const dataRows = lines.slice(1, 51).map(line => {
-      const vals = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''));
-      const row: Record<string, string> = {};
-      headers.forEach((h, i) => { row[h] = vals[i] || ''; });
-      return row;
-    });
-    res.json({ exists: true, headers, rows: dataRows });
-  } catch { res.status(500).json({ error: 'Failed to preview dataset.' }); }
-});
-
-
 
 // MODEL MANAGEMENT
 const latestMetrics = async () => {
