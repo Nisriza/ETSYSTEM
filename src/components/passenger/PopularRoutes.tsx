@@ -12,6 +12,17 @@ interface PopularRoute {
   quietDay: number;
 }
 
+interface PopularRoutesData {
+  /** First and last date of the real passenger data (YYYY-MM-DD). */
+  from: string;
+  to: string;
+  routes: PopularRoute[];
+}
+
+/** "2026-09-01" -> "1 September 2026" */
+const dateLabel = (iso: string, lang: 'en' | 'bm') =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
 /** 14 -> "2 pm" / "2 petang" */
 function hourLabel(hour: number, lang: 'en' | 'bm'): string {
   const h = hour % 12 || 12;
@@ -30,6 +41,7 @@ const COPY = {
   en: {
     title: 'Popular routes',
     intro: 'Where most people travel.',
+    source: (from: string, to: string) => `Based on real passengers from ${from} to ${to}, not predictions.`,
     empty: 'Popular routes are not available right now.',
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     busiest: 'Most people',
@@ -40,6 +52,7 @@ const COPY = {
   bm: {
     title: 'Laluan popular',
     intro: 'Laluan yang paling ramai penumpang.',
+    source: (from: string, to: string) => `Berdasarkan penumpang sebenar dari ${from} hingga ${to}, bukan ramalan.`,
     empty: 'Laluan popular tidak tersedia buat masa ini.',
     days: ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'],
     busiest: 'Paling ramai',
@@ -51,14 +64,19 @@ const COPY = {
 
 export default function PopularRoutes({ lang }: { lang: 'en' | 'bm' }) {
   const c = COPY[lang];
-  const [routes, setRoutes] = useState<PopularRoute[] | null>(null);
+  const [data, setData] = useState<PopularRoutesData | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     apiFetch('/api/routes/popular')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => { if (!cancelled) setRoutes(Array.isArray(data) ? data : []); })
-      .catch(() => { if (!cancelled) setRoutes([]); });
+      .then((res) => res.json())
+      .then((result) => {
+        if (cancelled) return;
+        if (result?.routes?.length) setData(result);
+        else setFailed(true);
+      })
+      .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
   }, []);
 
@@ -66,9 +84,10 @@ export default function PopularRoutes({ lang }: { lang: 'en' | 'bm' }) {
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="popular-routes-card">
       <h4 className="font-display font-semibold text-slate-800 text-sm">{c.title}</h4>
       <p className="text-xs text-slate-500 mt-0.5">{c.intro}</p>
-      {routes && routes.length === 0 && <p className="text-xs text-slate-500 mt-3">{c.empty}</p>}
+      {data && <p className="text-xs text-slate-500 mt-0.5" id="popular-routes-source">{c.source(dateLabel(data.from, lang), dateLabel(data.to, lang))}</p>}
+      {failed && <p className="text-xs text-slate-500 mt-3">{c.empty}</p>}
       <ul className="mt-2 divide-y divide-slate-100">
-        {(routes ?? []).map((r) => {
+        {(data?.routes ?? []).map((r) => {
           const busiest = hourLabel(r.busiestHour, lang);
           return (
             <li key={`${r.origin}-${r.destination}`} className="py-3 text-xs text-slate-600 leading-relaxed">

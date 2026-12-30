@@ -139,9 +139,10 @@ export function getBusiestTime(origin: string, destination: string): string | nu
   return `${String(mostPeople(hours)[0]).padStart(2, '0')}:00`;
 }
 
-/** Routes with the most passengers, described with everyday facts. */
+/** Routes with the most real passengers, and the dates they were counted from. */
 export function getPopularRoutes(limit = 5) {
-  return Object.entries(getFacts().routes)
+  const { from, to, routes } = getFacts();
+  const popular = Object.entries(routes)
     .map(([key, fact]) => {
       const [origin, destination] = key.split('|');
       return { origin, destination, fact };
@@ -165,4 +166,5 @@ export function getPopularRoutes(limit = 5) {
         quietDay: fact.quietDay,
       };
     });
+  return { from, to, routes: popular };
 }
