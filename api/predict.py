@@ -7,9 +7,9 @@ prediction moved into its own Python function.
 
 Vercel caps a Python function bundle at 225 MB. scikit-learn imports SciPy
 (~200 MB on Linux), so this function deliberately uses only the Python standard
-library: the RandomForest is exported by ``ml/export_forest.py`` to
-``ml/model_forest.bin.gz`` and walked directly. Feature names live in
-``ml/model_columns.json``. Cold start reads ~12 MB instead of a 143 MB pickle.
+library: the RandomForest is exported by ``ml/train/export_forest.py`` to
+``ml/output/model_forest.bin.gz`` and walked directly. Feature names live in
+``ml/output/model_columns.json``. Cold start reads ~12 MB instead of a 143 MB pickle.
 """
 
 import gzip
@@ -36,12 +36,10 @@ STATION_ALIASES = {
 }
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_FOREST_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_forest.bin.gz')
-_COLUMNS_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'model_columns.json')
+_FOREST_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'output', 'model_forest.bin.gz')
+_COLUMNS_PATH = os.path.join(_PROJECT_ROOT, 'ml', 'output', 'model_columns.json')
 _COVERAGE_PATHS = [
-    os.path.join(_PROJECT_ROOT, 'ml', 'route_coverage.json'),
-    os.path.join(_PROJECT_ROOT, 'ml', 'models', 'route_coverage.json'),
-    os.path.join(_PROJECT_ROOT, 'ml', 'data', 'processed', 'route_coverage.json'),
+    os.path.join(_PROJECT_ROOT, 'ml', 'output', 'route_coverage.json'),
 ]
 
 _forest = None

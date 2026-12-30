@@ -52,8 +52,8 @@ def _assert_itemsizes() -> None:
         raise RuntimeError(f'Unsupported array item sizes {sizes}; expected {expected}')
 
 
-def export_forest(model, ml_dir: str) -> str:
-    """Write ``model_forest.bin.gz`` and ``model_columns.json`` into ``ml_dir``."""
+def export_forest(model, output_dir: str) -> str:
+    """Write ``model_forest.bin.gz`` and ``model_columns.json`` into ``output_dir``."""
     _assert_itemsizes()
     trees = model.estimators_
     n_trees = len(trees)
@@ -104,14 +104,14 @@ def export_forest(model, ml_dir: str) -> str:
     payload += rights.tobytes()
     payload += values.tobytes()
 
-    bin_path = os.path.join(ml_dir, 'model_forest.bin.gz')
+    bin_path = os.path.join(output_dir, 'model_forest.bin.gz')
     with gzip.open(bin_path, 'wb', compresslevel=9) as handle:
         handle.write(payload)
 
     columns = list(getattr(model, 'feature_names_in_', []))
     if not columns:
         raise RuntimeError('Model has no feature_names_in_; cannot export column order')
-    columns_path = os.path.join(ml_dir, 'model_columns.json')
+    columns_path = os.path.join(output_dir, 'model_columns.json')
     with open(columns_path, 'w', encoding='utf-8') as handle:
         json.dump([str(c) for c in columns], handle)
 
@@ -121,12 +121,12 @@ def export_forest(model, ml_dir: str) -> str:
 def main() -> int:
     import joblib
 
-    ml_dir = os.path.dirname(os.path.abspath(__file__))
-    model_path = os.path.join(ml_dir, 'model.pkl.gz')
+    output_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'output')
+    model_path = os.path.join(output_dir, 'model.pkl.gz')
     if not os.path.exists(model_path):
-        model_path = os.path.join(ml_dir, 'model.pkl')
+        model_path = os.path.join(output_dir, 'model.pkl')
     if not os.path.exists(model_path):
-        print(f'No model found in {ml_dir}', file=sys.stderr)
+        print(f'No model found in {output_dir}', file=sys.stderr)
         return 1
 
     if model_path.endswith('.gz'):
@@ -135,7 +135,7 @@ def main() -> int:
     else:
         model = joblib.load(model_path)
 
-    out = export_forest(model, ml_dir)
+    out = export_forest(model, output_dir)
     print(f'Wrote {out} ({os.path.getsize(out)} bytes)')
     return 0
 

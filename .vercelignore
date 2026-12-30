@@ -1,5 +1,5 @@
 # Vercel caps a Python function at 225 MB total and rejects any single file
-# over 100 MB. Only api/ plus ml/model_forest.bin.gz and ml/model_columns.json
+# over 100 MB. Only api/ plus ml/output/model_forest.bin.gz and ml/output/model_columns.json
 # are needed by the deployed Python function. Everything below is local-only,
 # regenerated, or used solely by the local Node dev server.
 node_modules
@@ -15,15 +15,13 @@ __pycache__
 
 # Pickled/scikit-learn models are for local dev and retraining only; the Vercel
 # predictor walks the dependency-free model_forest.bin.gz instead.
-ml/model.pkl
-ml/model.pkl.gz
-ml/model_daily.pkl
-ml/model_cols.pkl
-ml/model_metadata.json
-ml/predictions_by_date.csv
+ml/output/model.pkl
+ml/output/model.pkl.gz
+ml/output/model_daily.pkl
+ml/output/model_cols.pkl
+ml/output/predictions_by_date.csv
 ml/predict.py
-ml/train.py
-ml/export_forest.py
+ml/train
 
 # Training datasets / local exports (not needed at runtime)
 train

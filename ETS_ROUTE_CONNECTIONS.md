@@ -1,6 +1,6 @@
 # ETS Route Connections (based on historical ridership data)
 
-This list is generated from the historical ETS ridership dataset coverage (`ml/route_coverage.json`).
+This list is generated from the historical ETS ridership dataset coverage (`ml/output/route_coverage.json`).
 It shows origin-destination station pairs that have historical ridership records in the dataset (not fabricated).
 
 - Stations (origins): **50**

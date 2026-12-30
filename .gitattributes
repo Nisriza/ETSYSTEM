@@ -1,7 +1,7 @@
-# The Vercel predictor ships ml/model_forest.bin.gz (~12 MB) and
-# ml/model_columns.json. They are normal Git blobs: Git LFS is intentionally
+# The Vercel predictor ships ml/output/model_forest.bin.gz (~12 MB) and
+# ml/output/model_columns.json. They are normal Git blobs: Git LFS is intentionally
 # NOT used because Vercel clones receive LFS pointer files instead of the actual
 # model contents.
 #
-# The pickled scikit-learn models (ml/model.pkl, ml/model.pkl.gz) are local-only
+# The pickled scikit-learn models (ml/output/model.pkl, ml/output/model.pkl.gz) are local-only
 # and intentionally ignored.

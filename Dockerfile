@@ -2,7 +2,7 @@
 #
 # The supported deployment is Vercel: api/[...path].ts runs the Express app and
 # api/predict.py runs the model. This image is kept only for a persistent
-# container where disk-backed retraining (ml/train.py) is needed.
+# container where disk-backed retraining (ml/train/train.py) is needed.
 #
 #   docker build -t etsystem-api .
 #   docker run -p 10000:10000 --env-file .env etsystem-api

@@ -2,7 +2,7 @@
 
 Usage: python ml/predict.py ORIGIN DESTINATION DATE TIME IS_HOLIDAY
 
-It runs the same code and the same model file (ml/model_forest.bin.gz) as the
+It runs the same code and the same model file (ml/output/model_forest.bin.gz) as the
 live website, so local and live results always match.
 """
 import json

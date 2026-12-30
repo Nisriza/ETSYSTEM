@@ -3,10 +3,10 @@
 Usage:  python ml/train/clean_data.py                              all files
         python ml/train/clean_data.py ets_2025.csv ets_2026.csv    only these
 
-Input:   ml/train/ets_2020.csv, ets_2021.csv, ... (never changed)
-Output:  ml/train/ets_cleaned.csv       one clean file, used by train.py
-         ml/train/cleaning_summary.csv  rows removed from each file, and why;
-                                        used_in_training = yes or no
+Input:   ml/dataset/ets_2020.csv, ets_2021.csv, ... (never changed)
+Output:  ml/output/ets_cleaned.csv       one clean file, used by train.py
+         ml/output/cleaning_summary.csv  rows removed from each file, and why;
+                                         used_in_training = yes or no
 """
 import glob
 import os
@@ -14,7 +14,9 @@ import sys
 
 import pandas as pd
 
-TRAIN_DIR = os.path.dirname(os.path.abspath(__file__))
+ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATASET_DIR = os.path.join(ML_DIR, 'dataset')
+OUTPUT_DIR = os.path.join(ML_DIR, 'output')
 COLUMNS = ['date', 'time', 'origin', 'destination', 'ridership']
 # More bad rows than this means the file itself is wrong, so training stops.
 MAX_BAD_SHARE = 0.05
@@ -40,9 +42,9 @@ def read_table(path):
 
 
 def read_files():
-    paths = sorted(glob.glob(os.path.join(TRAIN_DIR, 'ets_[0-9][0-9][0-9][0-9].csv')))
+    paths = sorted(glob.glob(os.path.join(DATASET_DIR, 'ets_[0-9][0-9][0-9][0-9].csv')))
     if not paths:
-        sys.exit('No ets_YYYY.csv files found in ml/train.')
+        sys.exit('No ets_YYYY.csv files found in ml/dataset.')
     tables = []
     for path in paths:
         name = os.path.basename(path)
@@ -106,7 +108,7 @@ def main():
     chosen = sys.argv[1:] or names
     unknown = sorted(set(chosen) - set(names))
     if unknown:
-        sys.exit(f'File not found in ml/train: {", ".join(unknown)}')
+        sys.exit(f'File not found in ml/dataset: {", ".join(unknown)}')
 
     # Every file is checked and listed, but only the chosen ones are used.
     result, summary = clean(df)
@@ -123,8 +125,9 @@ def main():
     if too_bad:
         sys.exit(f'Too many bad rows in {", ".join(too_bad)}. Fix the file and try again. The old model is kept.')
 
-    result.to_csv(os.path.join(TRAIN_DIR, 'ets_cleaned.csv'), index=False, lineterminator='\n')
-    summary.to_csv(os.path.join(TRAIN_DIR, 'cleaning_summary.csv'), lineterminator='\n')
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    result.to_csv(os.path.join(OUTPUT_DIR, 'ets_cleaned.csv'), index=False, lineterminator='\n')
+    summary.to_csv(os.path.join(OUTPUT_DIR, 'cleaning_summary.csv'), lineterminator='\n')
     print(f'\n{len(result):,} clean rows saved.')
 
 

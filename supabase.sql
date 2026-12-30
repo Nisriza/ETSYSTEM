@@ -147,7 +147,7 @@ COMMENT ON COLUMN Destinations.source IS 'curated = verified on-file data, ai = 
 COMMENT ON COLUMN Destinations.generated_at IS 'When an AI row was generated (7-day cache TTL)';
 
 -- Past passengers, used by the operator charts and reports. The data for
--- training is not here: it is kept on GitHub (ml/train/ets_YYYY.csv).
+-- training is not here: it is kept on GitHub (ml/dataset/ets_YYYY.csv).
 CREATE TABLE IF NOT EXISTS Ridership (
   id SERIAL PRIMARY KEY,
   date TEXT NOT NULL,

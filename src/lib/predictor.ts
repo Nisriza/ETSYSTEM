@@ -40,9 +40,9 @@ const defaultMetrics: ModelMetrics = {
   mae: 0,
   rmse: 0,
   r2: 0,
-  trainedAt: new Date().toISOString(),
+  trainedAt: '',
   totalRecords: 0,
-  notes: "Awaiting Python ML Pipeline execution. Please click Retrain to generate pickled model."
+  notes: "No model yet. Choose the training files and press Retrain."
 };
 
 // Training state tracking for async background training
@@ -74,7 +74,9 @@ export function saveModelMetrics(metrics: ModelMetrics) {
   }
 }
 
-export const PREDICTIONS_CSV_PATH = path.resolve(process.cwd(), 'ml', 'predictions_by_date.csv');
+export const DATASET_DIR = path.resolve(process.cwd(), 'ml', 'dataset');
+export const OUTPUT_DIR = path.resolve(process.cwd(), 'ml', 'output');
+export const PREDICTIONS_CSV_PATH = path.resolve(OUTPUT_DIR, 'predictions_by_date.csv');
 
 export interface DailyPredictionRow {
   date: string;
@@ -116,7 +118,7 @@ export function getDailyPredictions(limit?: number, csv?: string): DailyPredicti
 export function resetModel(): ModelMetrics {
   try {
     if (fs.existsSync(METADATA_PATH)) fs.unlinkSync(METADATA_PATH);
-    const mlDir = path.resolve(process.cwd(), 'ml');
+    const mlDir = OUTPUT_DIR;
     ['model.pkl', 'model.pkl.gz', 'model_cols.pkl', 'model_daily.pkl', 'model_forest.bin.gz', 'model_columns.json', 'predictions_by_date.csv'].forEach(f => {
       const p = path.resolve(mlDir, f);
       if (fs.existsSync(p)) fs.unlinkSync(p);
@@ -236,12 +238,10 @@ export async function predictRidership(
   };
 }
 
-export const TRAIN_DIR = path.resolve(process.cwd(), 'ml', 'train');
-
 /** Files added from the admin page. The original yearly files never match this. */
 export function listUploadedDatasets(): string[] {
-  if (!fs.existsSync(TRAIN_DIR)) return [];
-  return fs.readdirSync(TRAIN_DIR).filter(f => /^ets_historical_.+\.csv$/i.test(f)).sort();
+  if (!fs.existsSync(DATASET_DIR)) return [];
+  return fs.readdirSync(DATASET_DIR).filter(f => /^ets_historical_.+\.csv$/i.test(f)).sort();
 }
 
 /**
@@ -250,8 +250,8 @@ export function listUploadedDatasets(): string[] {
  * so an upload replaces older data for the same date, hour and route.
  */
 export function listTrainingDatasets(): string[] {
-  if (!fs.existsSync(TRAIN_DIR)) return [];
-  const yearly = fs.readdirSync(TRAIN_DIR).filter(f => /^ets_\d{4}\.csv$/i.test(f)).sort();
+  if (!fs.existsSync(DATASET_DIR)) return [];
+  const yearly = fs.readdirSync(DATASET_DIR).filter(f => /^ets_\d{4}\.csv$/i.test(f)).sort();
   return [...yearly, ...listUploadedDatasets()];
 }
 
@@ -259,21 +259,21 @@ export function listTrainingDatasets(): string[] {
 export function startTraining(files?: string[]): void {
   if (trainingState.isTraining) return;
 
-  const trainDir = TRAIN_DIR;
+  const trainDir = DATASET_DIR;
   if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
 
   trainingState.isTraining = true;
   trainingState.error = null;
   trainingState.algorithm = 'rf';
   trainingState.progress = 0;
-  trainingState.logs = ['Scanning ml/train/ folder for datasets...'];
+  trainingState.logs = ['Scanning ml/dataset/ folder for datasets...'];
 
   // Old and new data are always trained together, from scratch.
   try {
     const csvFiles = listTrainingDatasets().filter((f) => !files || files.includes(f));
 
     if (csvFiles.length === 0) {
-      trainingState.error = 'No dataset files found in ml/train/ folder.';
+      trainingState.error = 'No dataset files found in ml/dataset/ folder.';
       trainingState.isTraining = false;
       return;
     }
@@ -294,7 +294,7 @@ export function startTraining(files?: string[]): void {
     const scriptPath = path.resolve(process.cwd(), 'ml', 'train', 'train.py');
     const args = csvPaths.map(p => `"${p}"`).join(' ');
     const command = `python "${scriptPath}" ${args}`;
-    const progressPath = path.resolve(process.cwd(), 'ml', 'train', 'train_progress.json');
+    const progressPath = path.resolve(OUTPUT_DIR, 'train_progress.json');
 
     // Write initial progress
     fs.writeFileSync(progressPath, JSON.stringify({ progress: 0, log: 'Training started...' }));

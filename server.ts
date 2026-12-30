@@ -13,7 +13,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { gunzipSync } from 'zlib';
 import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
-import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH } from './src/lib/predictor.ts';
+import { predictRidership, getModelMetrics, resetModel, startTraining, trainingState, getTrainingReport, getDailyPredictions, listTrainingDatasets, listUploadedDatasets, PREDICTIONS_CSV_PATH, DATASET_DIR, OUTPUT_DIR } from './src/lib/predictor.ts';
 import {
   getGithubMetrics, getGithubTrainingStatus, getPredictionsCsv, getPreviewText, getTrainingFiles, isGithubConnected, removeUploads, saveUpload,
   startGithubTraining, stopGithubTraining, type TrainingFile,
@@ -2184,8 +2184,10 @@ app.delete('/api/admin/holidays/:id', authenticateToken, async (req: any, res) =
 // trained there (src/lib/githubTraining.ts). Without it they use this
 // computer's files, which is not possible on Vercel (read-only filesystem).
 // ==========================================
+const isHosted = () => Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
 function hostedMlDisabled(res: any): boolean {
-  if (!process.env.VERCEL && !process.env.VERCEL_ENV) return false;
+  if (!isHosted()) return false;
   res.status(501).json({
     error:
       'This is not available on the website. ' +
@@ -2202,11 +2204,11 @@ const DATASET_META_PATH = path.resolve(process.cwd(), 'dataset_meta.json');
 
 // Everything the model can train on: yearly files plus admin uploads.
 async function listDataFiles(): Promise<TrainingFile[]> {
-  if (isGithubConnected()) return getTrainingFiles();
+  if (isGithubConnected() || isHosted()) return getTrainingFiles();
   const uploads = new Set(listUploadedDatasets());
   return listTrainingDatasets().map((name) => ({
     name,
-    rows: Math.max(0, fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', name), 'utf8').trim().split('\n').length - 1),
+    rows: Math.max(0, fs.readFileSync(path.resolve(DATASET_DIR, name), 'utf8').trim().split('\n').length - 1),
     used: false,
     waiting: uploads.has(name),
   }));
@@ -2216,7 +2218,8 @@ app.get('/api/admin/dataset', authenticateToken, async (req: any, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   try {
     const files = await listDataFiles();
-    res.json({ exists: files.length > 0, files });
+    // Upload and retraining on the website need the GitHub token.
+    res.json({ exists: files.length > 0, files, connected: isGithubConnected() || !isHosted() });
   } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to read the dataset files.' }); }
 });
 
@@ -2288,7 +2291,7 @@ app.post('/api/admin/dataset/upload', authenticateToken, upload.single('csv'), a
     if (isGithubConnected()) {
       fileName = await saveUpload(content, [...new Set(validRowsArr.map((l) => l.slice(0, 4)))].sort());
     } else {
-      const trainDir = path.resolve(process.cwd(), 'ml', 'train');
+      const trainDir = DATASET_DIR;
       const historicalDir = path.resolve(process.cwd(), 'historical');
       if (!fs.existsSync(historicalDir)) fs.mkdirSync(historicalDir, { recursive: true });
       if (!fs.existsSync(trainDir)) fs.mkdirSync(trainDir, { recursive: true });
@@ -2332,7 +2335,7 @@ app.post('/api/admin/dataset/clear', authenticateToken, async (req: any, res) =>
     }
     // Only admin uploads are removed. The original yearly files (ets_YYYY.csv)
     // stay, and historical/ keeps a backup copy of every upload.
-    const trainDir = path.resolve(process.cwd(), 'ml', 'train');
+    const trainDir = DATASET_DIR;
     const uploads = listUploadedDatasets();
     uploads.forEach(f => fs.unlinkSync(path.resolve(trainDir, f)));
     if (fs.existsSync(DATASET_META_PATH)) fs.unlinkSync(DATASET_META_PATH);
@@ -2348,7 +2351,7 @@ app.get('/api/admin/dataset/preview', authenticateToken, async (req: any, res) =
       content = await getPreviewText();
     } else {
       const [first] = listTrainingDatasets();
-      content = first ? fs.readFileSync(path.resolve(process.cwd(), 'ml', 'train', first), 'utf8') : null;
+      content = first ? fs.readFileSync(path.resolve(DATASET_DIR, first), 'utf8') : null;
     }
     if (!content) return res.json({ exists: false, rows: [], headers: [] });
     const lines = content.trim().split('\n');
@@ -2465,7 +2468,7 @@ app.get('/api/admin/model/download-pkl', authenticateToken, async (req: any, res
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied.' });
   if (hostedMlDisabled(res)) return;
   try {
-    const mlDir = path.resolve(process.cwd(), 'ml');
+    const mlDir = OUTPUT_DIR;
     const plainPath = path.join(mlDir, 'model.pkl');
     const gzipPath = path.join(mlDir, 'model.pkl.gz');
 

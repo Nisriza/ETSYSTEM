@@ -10,8 +10,8 @@ dev-dist
 *.log
 
 # Runtime artefacts that are rebuilt/recreated on the host. The committed
-# ml/model_forest.bin.gz, ml/model_columns.json, train/*.csv and historical/*.csv
+# ml/output/model_forest.bin.gz, ml/output/model_columns.json, train/*.csv and historical/*.csv
 # are intentionally included.
 ml/__pycache__
-ml/model_daily.pkl
-ml/predictions_by_date.csv
+ml/output/model_daily.pkl
+ml/output/predictions_by_date.csv

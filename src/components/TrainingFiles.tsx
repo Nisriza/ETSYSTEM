@@ -37,6 +37,7 @@ const TEXT = {
     used: 'Used in the current model',
     unused: 'Not in the current model',
     none: 'No files yet. Upload a CSV file first.',
+    notConnected: 'Upload and retraining are off: this website is not connected to GitHub yet. In Vercel, add GITHUB_TRAINING_TOKEN for Production, then redeploy.',
     loading: 'Loading files...',
     loadFailed: 'Could not load the files.',
     uploadFailed: 'Upload failed.',
@@ -61,6 +62,7 @@ const TEXT = {
     used: 'Digunakan dalam model semasa',
     unused: 'Tiada dalam model semasa',
     none: 'Belum ada fail. Muat naik fail CSV dahulu.',
+    notConnected: 'Muat naik dan latihan belum boleh digunakan: laman web ini belum disambung ke GitHub. Di Vercel, tambah GITHUB_TRAINING_TOKEN untuk Production, kemudian redeploy.',
     loading: 'Memuatkan fail...',
     loadFailed: 'Fail tidak dapat dimuatkan.',
     uploadFailed: 'Muat naik gagal.',
@@ -77,6 +79,7 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [chosen, setChosen] = useState<File[]>([]);
+  const [connected, setConnected] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
@@ -91,7 +94,9 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
 
   const load = async () => {
     try {
-      const list: DataFile[] = (await send('/api/admin/dataset')).files ?? [];
+      const data = await send('/api/admin/dataset');
+      const list: DataFile[] = data.files ?? [];
+      setConnected(data.connected !== false);
       setFiles(list);
       setTicked(new Set(list.map((f) => f.name)));
       setError('');
@@ -156,6 +161,10 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
 
   return (
     <>
+      {!connected && (
+        <p role="alert" className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-4 text-xs font-semibold leading-relaxed">{t.notConnected}</p>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
         <div className="flex items-center gap-2 mb-2">
           <UploadCloud className="w-5 h-5 text-indigo-500" />
@@ -172,7 +181,7 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
             onChange={(e) => setChosen(Array.from(e.target.files ?? []))}
             className="max-w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
           />
-          <button type="button" onClick={uploadAll} disabled={busy || !chosen.length} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50">
+          <button type="button" onClick={uploadAll} disabled={busy || !connected || !chosen.length} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50">
             {busy && chosen.length ? t.uploading : t.uploadButton}
           </button>
         </div>
@@ -188,7 +197,7 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
         <p className="text-xs text-slate-500 mb-4">{t.filesHint}</p>
 
         {!files?.length ? (
-          <p className="text-xs text-slate-500 py-4">{files ? t.none : t.loading}</p>
+          <p className="text-xs text-slate-500 py-4">{error ? t.loadFailed : files ? t.none : t.loading}</p>
         ) : (
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="min-w-full text-xs">
@@ -225,7 +234,7 @@ export default function TrainingFiles({ lang, token, training, onRetrain, notify
             type="button"
             id="btn-retrain-selected"
             onClick={() => onRetrain(files!.map((f) => f.name).filter((name) => ticked.has(name)))}
-            disabled={busy || training || !ticked.size}
+            disabled={busy || training || !connected || !ticked.size}
             className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
           >
             <Play className="h-4 w-4 fill-white" />

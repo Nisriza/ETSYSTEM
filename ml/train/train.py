@@ -13,12 +13,13 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 TRAIN_DIR = os.path.dirname(os.path.abspath(__file__))
-# The website reads the model from ml/, one folder above this script.
 ML_DIR = os.path.dirname(TRAIN_DIR)
+# The website reads the model from here.
+OUTPUT_DIR = os.path.join(ML_DIR, 'output')
+os.makedirs(OUTPUT_DIR, exist_ok=True)
 PROJECT_ROOT = os.path.dirname(ML_DIR)
-sys.path.insert(0, ML_DIR)
 
-PROGRESS_PATH = os.path.join(TRAIN_DIR, 'train_progress.json')
+PROGRESS_PATH = os.path.join(OUTPUT_DIR, 'train_progress.json')
 
 COLUMNS = ['date', 'time', 'origin', 'destination', 'ridership_count']
 
@@ -81,13 +82,13 @@ def write_route_coverage(df):
     """List the routes the model has learned, so new stations become searchable."""
     pairs = df[['origin', 'destination']].drop_duplicates().sort_values(['origin', 'destination'])
     coverage = {
-        'generated_from': 'ml/train/ets_*.csv',
+        'generated_from': 'ml/dataset/ets_*.csv',
         'rows': int(len(df)),
         'origins': sorted(pairs['origin'].unique().tolist()),
         'destinations': sorted(pairs['destination'].unique().tolist()),
         'routes': pairs.to_dict('records'),
     }
-    with open(os.path.join(ML_DIR, 'route_coverage.json'), 'w', encoding='utf-8') as handle:
+    with open(os.path.join(OUTPUT_DIR, 'route_coverage.json'), 'w', encoding='utf-8') as handle:
         json.dump(coverage, handle, indent=2, ensure_ascii=False)
 
 
@@ -190,11 +191,11 @@ def build_daily_predictions(df_train, dates, holiday_dates):
         'demand_level': daily['demand_level'],
     })
 
-    ml_dir = ML_DIR
-    csv_path = os.path.join(ml_dir, 'predictions_by_date.csv')
+    output_dir = OUTPUT_DIR
+    csv_path = os.path.join(output_dir, 'predictions_by_date.csv')
     output.to_csv(csv_path, index=False, lineterminator='\n')
 
-    joblib.dump(model_daily, os.path.join(ml_dir, 'model_daily.pkl'))
+    joblib.dump(model_daily, os.path.join(output_dir, 'model_daily.pkl'))
 
     return {
         "dates": int(len(daily)),
@@ -205,8 +206,8 @@ def build_daily_predictions(df_train, dates, holiday_dates):
         "holdoutR2": round(holdout_r2, 2),
         "holdoutDates": int(max(0, len(daily) - split)),
         "generatedAt": pd.Timestamp.now().isoformat(),
-        "file": "ml/predictions_by_date.csv",
-        "model": "ml/model_daily.pkl",
+        "file": "ml/output/predictions_by_date.csv",
+        "model": "ml/output/model_daily.pkl",
         "thresholds": {"lowMax": q1, "mediumMax": q2, "highMax": q3},
         "levelMethod": "Quartiles of actual daily ridership in the training dataset."
     }
@@ -310,9 +311,9 @@ def train_model():
 
     # Commit gzip-compressed: ~150 MB raw becomes ~38 MB, below Vercel's 100 MB
     # per-file upload limit. predict.py inflates it in memory at cold start.
-    ml_dir = ML_DIR
-    model_path = os.path.join(ml_dir, 'model.pkl.gz')
-    cols_path = os.path.join(ml_dir, 'model_cols.pkl')
+    output_dir = OUTPUT_DIR
+    model_path = os.path.join(output_dir, 'model.pkl.gz')
+    cols_path = os.path.join(output_dir, 'model_cols.pkl')
     with gzip.open(model_path, 'wb') as handle:
         joblib.dump(model, handle)
     joblib.dump(list(X.columns), cols_path)
@@ -323,7 +324,7 @@ def train_model():
     # The website uses this file, so a failure here must stop the run instead of
     # reporting success while the old model stays in use.
     from export_forest import export_forest
-    forest_path = export_forest(model, ml_dir)
+    forest_path = export_forest(model, output_dir)
     write_route_coverage(df_train)
     write_progress(91, f"Exported the website model to {os.path.basename(forest_path)}.")
 
@@ -341,7 +342,7 @@ def train_model():
     daily_metrics = None
     try:
         daily_metrics = build_daily_predictions(df_train, sorted_dates, holiday_dates)
-        write_progress(97, f"Wrote {daily_metrics['dates']} per-date predictions to ml/predictions_by_date.csv.")
+        write_progress(97, f"Wrote {daily_metrics['dates']} per-date predictions to ml/output/predictions_by_date.csv.")
     except Exception as exc:
         write_progress(97, f"Per-date predictions skipped: {exc}")
         daily_metrics = {"error": str(exc)}

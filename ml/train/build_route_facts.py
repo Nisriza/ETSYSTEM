@@ -8,7 +8,7 @@ website can show:
 Only the most recent WINDOW_DAYS of data are used, so an old timetable does not
 appear. The dataset is hourly: 08:00 means "a train between 08:00 and 08:59".
 
-Usage:  python ml/build_route_facts.py
+Usage:  python ml/train/build_route_facts.py
 Uses only the Python standard library.
 """
 import csv
@@ -19,8 +19,8 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-ML_DIR = os.path.dirname(os.path.abspath(__file__))
-TRAIN_DIR = os.path.join(ML_DIR, 'train')
+ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATASET_DIR = os.path.join(ML_DIR, 'dataset')
 OUT_PATH = os.path.join(ML_DIR, '..', 'src', 'data', 'routeFacts.json')
 WINDOW_DAYS = 120
 # An hour counts as a normal train time when it appears on at least half as many
@@ -29,10 +29,10 @@ REGULAR_SHARE = 0.5
 MIN_DAYS = 3
 
 
-def list_dataset_files(train_dir=TRAIN_DIR):
+def list_dataset_files(dataset_dir=DATASET_DIR):
     """Yearly files first, then admin uploads, so an upload replaces old rows."""
-    yearly = sorted(glob.glob(os.path.join(train_dir, 'ets_[0-9][0-9][0-9][0-9].csv')))
-    uploads = sorted(glob.glob(os.path.join(train_dir, 'ets_historical_*.csv')))
+    yearly = sorted(glob.glob(os.path.join(dataset_dir, 'ets_[0-9][0-9][0-9][0-9].csv')))
+    uploads = sorted(glob.glob(os.path.join(dataset_dir, 'ets_historical_*.csv')))
     return yearly + uploads
 
 

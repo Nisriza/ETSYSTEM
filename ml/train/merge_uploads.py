@@ -2,7 +2,7 @@
 
 Usage:  python ml/train/merge_uploads.py
 
-ml/uploads/*.csv.gz  ->  ml/train/ets_YYYY.csv, chosen by the year of each row.
+ml/uploads/*.csv.gz  ->  ml/dataset/ets_YYYY.csv, chosen by the year of each row.
 If a row repeats an old date, hour and route, the new number is used. The
 uploaded file is removed after its rows are saved.
 """
@@ -11,9 +11,9 @@ import os
 
 import pandas as pd
 
-from clean_data import TRAIN_DIR, clean, read_table
+from clean_data import DATASET_DIR, ML_DIR, clean, read_table
 
-UPLOAD_DIR = os.path.join(os.path.dirname(TRAIN_DIR), 'uploads')
+UPLOAD_DIR = os.path.join(ML_DIR, 'uploads')
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
     print(summary.to_string())
 
     for year, rows in new_rows.groupby(new_rows['date'].str[:4]):
-        path = os.path.join(TRAIN_DIR, f'ets_{year}.csv')
+        path = os.path.join(DATASET_DIR, f'ets_{year}.csv')
         old = read_table(path).assign(file=os.path.basename(path)) if os.path.exists(path) else None
         rows = rows.astype(str).assign(file=os.path.basename(path))
         merged, _ = clean(pd.concat([old, rows], ignore_index=True))

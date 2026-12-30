@@ -1,5 +1,5 @@
 {
-  "generated_from": "ml/train/ets_*.csv",
+  "generated_from": "ml/dataset/ets_*.csv",
   "rows": 2806323,
   "origins": [
     "Alor Setar",

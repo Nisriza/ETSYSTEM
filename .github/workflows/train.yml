@@ -2,14 +2,14 @@
 # Vercel then deploys the new commit, so the website uses the new model.
 #
 # Starts when the admin presses "Retrain Model" on the website, when a yearly
-# file (ml/train/ets_YYYY.csv) is changed on GitHub, or by hand:
+# file (ml/dataset/ets_YYYY.csv) is changed on GitHub, or by hand:
 # Actions > Train model > Run workflow.
 name: Train model
 
 on:
   push:
     branches: [main]
-    paths: ['ml/train/ets_[0-9]*.csv']
+    paths: ['ml/dataset/ets_[0-9]*.csv']
   workflow_dispatch:
     inputs:
       files:
@@ -52,7 +52,7 @@ jobs:
           python ml/train/clean_data.py "${names[@]}"
 
       - name: Step 2 - Train and test the model
-        run: python ml/train/train.py ml/train/ets_cleaned.csv
+        run: python ml/train/train.py ml/output/ets_cleaned.csv
 
       - name: Step 3 - Try one prediction
         run: |

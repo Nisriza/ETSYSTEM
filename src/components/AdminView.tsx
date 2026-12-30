@@ -1913,7 +1913,7 @@ export default function AdminView({ user, token }: AdminViewProps) {
 
               {modelMetrics && !trainingModel && (
                 <div className="mt-6 space-y-1 text-[11px] text-slate-400 font-semibold" id="last-stamp">
-                  <p>{'Last Pipeline Execution'}: {new Date(modelMetrics.trainedAt).toLocaleString()} | {'Rows Evaluated'}: {modelMetrics.totalRecords}</p>
+                  {modelMetrics.totalRecords > 0 && <p>{'Last Pipeline Execution'}: {new Date(modelMetrics.trainedAt).toLocaleString()} | {'Rows Evaluated'}: {modelMetrics.totalRecords}</p>}
                   <p className="text-indigo-300 bg-indigo-900/40 inline-block px-3 py-1 rounded-full">{modelMetrics.notes}</p>
                 </div>
               )}

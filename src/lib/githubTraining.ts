@@ -24,7 +24,8 @@ async function github(path: string, init: RequestInit = {}): Promise<Response> {
     ...init,
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token()}`,
+      // The repository is public, so reading works without a token.
+      ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
       'X-GitHub-Api-Version': '2022-11-28',
       ...init.headers,
     },
@@ -54,7 +55,7 @@ async function readText(path: string, range?: string): Promise<string | null> {
 
 const listUploads = async () => (await listFolder(UPLOADS)).filter((f) => f.name.endsWith('.csv.gz'));
 const listYearlyFiles = async () =>
-  (await listFolder('ml/train')).filter((f) => /^ets_\d{4}\.csv$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
+  (await listFolder('ml/dataset')).filter((f) => /^ets_\d{4}\.csv$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
 
 /** Saves checked rows on GitHub. The next training adds them to ets_YYYY.csv. */
 export async function saveUpload(csv: string, years: string[]): Promise<string> {
@@ -95,7 +96,7 @@ export interface TrainingFile {
 
 export async function getTrainingFiles(): Promise<TrainingFile[]> {
   const [yearly, uploads, summary] = await Promise.all([
-    listYearlyFiles(), listUploads(), readText('ml/train/cleaning_summary.csv'),
+    listYearlyFiles(), listUploads(), readText('ml/output/cleaning_summary.csv'),
   ]);
   // One line per file, made by clean_data.py in the last training.
   const [header = [], ...lines] = (summary ?? '').trim().split(/\r?\n/).map((line) => line.split(','));
@@ -128,7 +129,7 @@ export async function getGithubMetrics() {
 }
 
 /** Actual and predicted passengers for each date, made by the last training. */
-export const getPredictionsCsv = () => readText('ml/predictions_by_date.csv');
+export const getPredictionsCsv = () => readText('ml/output/predictions_by_date.csv');
 
 async function latestRun(): Promise<GithubRun | null> {
   const res = await github(`actions/workflows/${WORKFLOW}/runs?per_page=1`);
