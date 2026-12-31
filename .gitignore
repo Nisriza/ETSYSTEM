@@ -27,7 +27,5 @@ ridership_by_month.json
 # Made by ml/START_TRAINING.py, then uploaded on the admin page
 ml/output/ets_model.zip*
 
-# Kept on this computer only; the website and training do not use them
-.agents/
-historical/
+# Kept on this computer only; the website and training do not use it
 test_dataset.csv
