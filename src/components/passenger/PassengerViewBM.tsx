@@ -13,6 +13,7 @@ import DemandInsight from './DemandInsight.tsx';
 import HolidayAlert from '../shared/HolidayAlert.tsx';
 import type { HolidayAlert as NearHoliday } from '../../lib/holidayEffect.ts';
 import AttractionChat from './AttractionChat.tsx';
+import DestinationSelect from './DestinationSelect.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
 import HolidayCountdown from './HolidayCountdown.tsx';
 import EtsNetworkMap from '../shared/EtsNetworkMap.tsx';
@@ -88,7 +89,6 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
   const [fbComment, setFbComment] = useState('');
   const [submittingFb, setSubmittingFb] = useState(false);
   const [editingFbId, setEditingFbId] = useState<number | null>(null);
-  const [connectedDestinations, setConnectedDestinations] = useState<Station[]>([]);
 
   // Holiday State
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -407,7 +407,6 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
         setEditingFbId(null);
         setFbOrigin('');
         setFbDest('');
-        setConnectedDestinations([]);
         setFbDate('');
         setFbCrowd('Medium');
         setFbComfort(5);
@@ -449,18 +448,6 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
         setFeedbackHistory(feedbackHistory.filter(f => f.id !== id));
         showToast('Maklum balas dipadamkan.');
       }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const fetchConnectedDestinations = async (originName: string) => {
-    if (!originName) { setConnectedDestinations([]); return; }
-    const station = stations.find(s => s.name === originName);
-    if (!station) { setConnectedDestinations([]); return; }
-    try {
-      const res = await apiFetch(`/api/routes/from/${station.id}`);
-      if (res.ok) setConnectedDestinations(await res.json());
     } catch (e) {
       console.error(e);
     }
@@ -576,6 +563,8 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
                         value={originId}
                         onChange={(e) => {
                           setOriginId(e.target.value);
+                          setDestId('');
+                          setSuggestions([]);
                           setRouteStatus('idle');
                         }}
                       >
@@ -592,25 +581,20 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1">{'Stesen Destinasi'}</label>
-                      <select
+                      <DestinationSelect
                         id="select-destination"
+                        lang="bm"
+                        stations={stations}
+                        origin={stations.find(s => s.id === parseInt(originId))}
+                        valueField="id"
                         disabled={step > 1}
                         className="w-full py-2 px-3 border border-slate-250 bg-white rounded-xl text-sm focus:outline-none focus:border-indigo-600 font-sans"
                         value={destId}
-                        onChange={(e) => {
-                          setDestId(e.target.value);
+                        onChange={(value) => {
+                          setDestId(value);
                           setRouteStatus('idle');
                         }}
-                      >
-                        <option value="">{'Pilih destinasi...'}</option>
-                        {Array.from(new Set(stations.map(s => s.state || 'Other'))).map(stateName => (
-                          <optgroup key={stateName} label={`${stateName}`} className="font-bold text-slate-800 bg-slate-50 text-xs">
-                            {stations.filter(s => (s.state || 'Other') === stateName).map(s => (
-                              <option key={s.id} value={s.id} className="font-normal text-slate-700 bg-white text-sm">{s.name}</option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
+                      />
                     </div>
                   </div>
 
@@ -1008,7 +992,7 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
                       required
                       className="w-full py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600 font-sans"
                       value={fbOrigin}
-                      onChange={(e) => { setFbOrigin(e.target.value); setFbDest(''); fetchConnectedDestinations(e.target.value); }}
+                      onChange={(e) => { setFbOrigin(e.target.value); setFbDest(''); }}
                     >
                       <option value="">{'Pilih asal...'}</option>
                       {Array.from(new Set(stations.map(s => s.state || 'Other'))).map(stateName => (
@@ -1023,18 +1007,17 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="fb-dest">{'Stesen Destinasi'}</label>
-                    <select
+                    <DestinationSelect
                       id="fb-dest"
+                      lang="bm"
+                      stations={stations}
+                      origin={stations.find(s => s.name === fbOrigin)}
+                      valueField="name"
                       required
                       className="w-full py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600 font-sans"
                       value={fbDest}
-                      onChange={(e) => setFbDest(e.target.value)}
-                    >
-                      <option value="">{'Pilih destinasi...'}</option>
-                      {(connectedDestinations.length > 0 ? connectedDestinations : stations).map(s => (
-                        <option key={s.id} value={s.name} className="font-normal text-slate-700 bg-white text-sm">{s.name}</option>
-                      ))}
-                    </select>
+                      onChange={setFbDest}
+                    />
                 </div>
 
                 <div>
@@ -1160,7 +1143,6 @@ export default function PassengerViewBM({ user, token, onNewToken, onRequestLogi
                         setFbDelay(false);
                         setFbDelayMins(0);
                         setFbComment('');
-                        setConnectedDestinations([]);
                       }}
                       className="px-3 py-2 bg-slate-100 hover:bg-slate-250 text-slate-600 text-xs font-medium rounded-xl transition"
                     >
