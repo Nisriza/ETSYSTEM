@@ -20,7 +20,9 @@ export interface DailyPredictionMetrics {
   /** How far the daily totals were off in the test, in percent. */
   percentOff?: number | null;
   /** The 90 days after the last date in the data. Models made before this was added have none. */
-  forecast?: { date: string; passengers: number; level: DemandLevel }[];
+  forecast?: { date: string; passengers: number; level: DemandLevel; holiday?: { date: string; name: string } | null }[];
+  /** True when the daily model learned public holidays. */
+  usesHolidays?: boolean;
 }
 
 export interface ModelMetrics {

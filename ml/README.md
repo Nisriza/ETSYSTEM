@@ -32,7 +32,10 @@ So a prediction follows the present timetable, and old rows matter mostly for ro
 
 Besides one route at one hour, the training also predicts the total of all ETS trains for each of the 90 days after the last date in the data.
 Low, Medium, High and Very High split the newest 120 days into four equal parts, so the level means "busy compared with recent days".
-Every training tests this four times: it hides 90 days, predicts them, and compares. Public holidays are not used yet.
+Every training tests this four times: it hides 90 days, predicts them, and compares. 
+The daily model also knows Malaysian public holidays: how many days each date is from the nearest holiday and from the nearest big festival (Hari Raya, Chinese New Year, Deepavali).
+Every training reads them from Google's public "Holidays in Malaysia" calendar and saves them in `ml/holidays.csv`, which is used when there is no internet. Holidays only in states without ETS are left out.
+The route model (one route at one hour) does not use holidays.
 To move the 90 days forward, add newer data and train again.
 
 ## Add historical data

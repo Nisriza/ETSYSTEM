@@ -6,7 +6,10 @@ import { LEVEL_COLORS, type DemandLevel } from '../passenger/DemandInsight.tsx';
 interface Forecast {
   /** How far the daily totals were off in the training test, in percent. */
   percentOff: number | null;
-  days: { date: string; passengers: number; level: DemandLevel }[];
+  /** False for a model made before holidays were added. */
+  usesHolidays?: boolean;
+  /** `holiday` is on the date itself or at most two days away. */
+  days: { date: string; passengers: number; level: DemandLevel; holiday?: { date: string; name: string } | null }[];
 }
 
 const COPY = {
@@ -25,7 +28,11 @@ const COPY = {
     about: (n: string) => `Predicted: ${n} passengers on all ETS trains that day.`,
     range: (from: string, to: string) => `Choose a date from ${from} to ${to}.`,
     note: 'This is for all trains on one day. For one route and time, use the planner.',
-    accuracy: (n: number) => `In our tests the number was off by about ${n}%. Public holidays are not counted yet.`,
+    accuracy: (n: number) => `In our tests the number was off by about ${n}%.`,
+    holidays: 'Malaysian public holidays are counted.',
+    noHolidays: 'Public holidays are not counted yet.',
+    onHoliday: (name: string) => `Public holiday: ${name}`,
+    nearHoliday: (name: string, day: string) => `Near a public holiday: ${name} (${day})`,
   },
   bm: {
     locale: 'ms-MY',
@@ -42,7 +49,11 @@ const COPY = {
     about: (n: string) => `Ramalan: ${n} penumpang di semua tren ETS pada hari itu.`,
     range: (from: string, to: string) => `Pilih tarikh dari ${from} hingga ${to}.`,
     note: 'Ini untuk semua tren dalam satu hari. Untuk satu laluan dan masa, guna perancang.',
-    accuracy: (n: number) => `Dalam ujian kami, nombor ini tersasar kira-kira ${n}%. Cuti umum belum diambil kira.`,
+    accuracy: (n: number) => `Dalam ujian kami, nombor ini tersasar kira-kira ${n}%.`,
+    holidays: 'Cuti umum Malaysia telah diambil kira.',
+    noHolidays: 'Cuti umum belum diambil kira.',
+    onHoliday: (name: string) => `Cuti umum: ${name}`,
+    nearHoliday: (name: string, day: string) => `Berhampiran cuti umum: ${name} (${day})`,
   },
 } as const;
 
@@ -94,13 +105,19 @@ export default function DayLevel({ lang }: { lang: 'en' | 'bm' }) {
             <p className="text-xs text-slate-600">{show(day.date, 'long')}</p>
             <p className={`text-xl font-extrabold ${colors.text}`}>{c.levels[day.level]}</p>
             <p className="text-xs text-slate-700 mt-1">{c.meaning[day.level]} {c.about(day.passengers.toLocaleString('en-MY'))}</p>
+            {day.holiday && (
+              <p className="text-xs font-semibold text-slate-700 mt-2" id="day-level-holiday">
+                {day.holiday.date === day.date ? c.onHoliday(day.holiday.name) : c.nearHoliday(day.holiday.name, show(day.holiday.date))}
+              </p>
+            )}
           </div>
         ) : (
           <p className="mt-3 text-xs text-slate-600">{c.range(show(first), show(last))}</p>
         )}
       </div>
       <p className="mt-3 text-xs text-slate-500 leading-relaxed">
-        {c.note} {forecast.percentOff != null && c.accuracy(forecast.percentOff)}
+        {c.note} {forecast.percentOff != null && c.accuracy(forecast.percentOff)}{' '}
+        {forecast.usesHolidays ? c.holidays : c.noHolidays}
       </p>
     </div>
   );

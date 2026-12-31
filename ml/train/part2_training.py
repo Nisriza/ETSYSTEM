@@ -9,6 +9,8 @@ from joblib import Parallel, delayed
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+from holidays import holiday_features, load_holidays, nearest_holiday
+
 TREES = 20
 TRAIN_SHARE = 0.8  # learn from the oldest 80%, test on the newest 20%
 HALF_LIFE = 120    # days: a row this much older than the newest row counts half
@@ -33,7 +35,7 @@ def make_features(rows):
         'day_of_week': day,
         'is_weekend': day.isin([5, 6]).astype(int),
         'hour': rows['time'].str[:2].astype(int),
-        'is_holiday': 0,  # the training data has no holiday list yet
+        'is_holiday': 0,  # only the daily model uses holidays
         'origin': rows['origin'],
         'destination': rows['destination'],
     })
@@ -80,7 +82,7 @@ def fit_forest(X, y, table, weight):
 
 # --------------------------------------------------------------- B. Daily model
 
-def day_features(dates, first_date):
+def day_features(dates, first_date, holidays):
     """What the daily model looks at."""
     date = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
     return pd.DataFrame({
@@ -91,6 +93,7 @@ def day_features(dates, first_date):
         'day_of_year': date.dt.dayofyear,
         'days_since_start': (date - pd.Timestamp(first_date)).dt.days,
         'is_weekend': date.dt.dayofweek.isin([5, 6]).astype(int),
+        **holiday_features(date, holidays),
     })
 
 
@@ -124,7 +127,8 @@ def daily_predictions(rows):
     """One line per date, then the next 90 days: predicted passengers and level."""
     daily = rows.groupby('date', as_index=False)['ridership'].sum()
     y = daily['ridership']
-    X = day_features(daily['date'], daily['date'].iloc[0])
+    holidays = load_holidays()
+    X = day_features(daily['date'], daily['date'].iloc[0], holidays)
     test = test_daily(X, y)
 
     # The final model learns from every date, then also predicts the next 90 days.
@@ -132,7 +136,7 @@ def daily_predictions(rows):
     first_new = pd.Timestamp(daily['date'].iloc[-1]) + pd.Timedelta(days=1)
     future = pd.Series(pd.date_range(first_new, periods=FUTURE_DAYS).strftime('%Y-%m-%d'))
     dates = pd.concat([daily['date'], future], ignore_index=True)
-    predicted = model.predict(day_features(dates, daily['date'].iloc[0])).round().astype(int)
+    predicted = model.predict(day_features(dates, daily['date'].iloc[0], holidays)).round().astype(int)
 
     low, medium, high = level_limits(y)
     level = np.select([predicted <= low, predicted <= medium, predicted <= high], ['Low', 'Medium', 'High'], 'Very High')
@@ -159,9 +163,11 @@ def daily_predictions(rows):
         'nearLevel': score('near', 0),
         'generatedAt': pd.Timestamp.now().isoformat(),
         'thresholds': {'lowMax': low, 'mediumMax': medium, 'highMax': high},
+        'usesHolidays': True,
         # The website reads the level of a chosen date from here.
         'forecast': [
-            {'date': row.date, 'passengers': int(row.predicted_ridership), 'level': row.demand_level}
+            {'date': row.date, 'passengers': int(row.predicted_ridership), 'level': row.demand_level,
+             'holiday': nearest_holiday(row.date, holidays)}
             for row in table[len(daily):].itertuples()
         ],
     }
