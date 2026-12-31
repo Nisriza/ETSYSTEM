@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   CalendarCheck,
   CheckCircle2,
-  Copy,
-  ExternalLink,
   Loader2,
   RefreshCw,
 } from 'lucide-react';
@@ -45,13 +43,6 @@ const COPY = {
       `Imported ${created} new holiday${created === 1 ? '' : 's'}${
         skipped ? `, ${skipped} already present` : ''
       }.`,
-    fallbackTitle: 'Fallback: subscribe to the holiday feed',
-    fallbackBody:
-      'Add this URL in Google Calendar → Other calendars → From URL to see the same holidays in your own calendar.',
-    copy: 'Copy URL',
-    copied: 'Copied',
-    openFeed: 'Open feed',
-    calendarId: 'Calendar',
   },
   bm: {
     title: 'Cuti Google Calendar',
@@ -71,13 +62,6 @@ const COPY = {
     error: 'Gagal menyegerakkan cuti daripada Google Calendar. Sila cuba lagi.',
     success: (created: number, skipped: number) =>
       `Mengimport ${created} cuti baharu${skipped ? `, ${skipped} sudah ada` : ''}.`,
-    fallbackTitle: 'Pilihan lain: langgan suapan cuti',
-    fallbackBody:
-      'Tambah URL ini dalam Google Calendar → Kalendar lain → Daripada URL untuk melihat cuti yang sama dalam kalendar anda.',
-    copy: 'Salin URL',
-    copied: 'Disalin',
-    openFeed: 'Buka suapan',
-    calendarId: 'Kalendar',
   },
 } as const;
 
@@ -88,10 +72,6 @@ export default function GoogleCalendarCard({ token, lang }: GoogleCalendarCardPr
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const feedUrl =
-    typeof window === 'undefined' ? '/api/holidays.ics' : `${window.location.origin}/api/holidays.ics`;
 
   const loadStatus = async () => {
     setLoading(true);
@@ -102,7 +82,7 @@ export default function GoogleCalendarCard({ token, lang }: GoogleCalendarCardPr
       const data = await res.json().catch(() => ({}));
       if (res.ok) setStatus(data as GoogleCalendarStatus);
     } catch {
-      /* the card keeps showing the fallback feed */
+      /* the card shows that the sync is not connected */
     } finally {
       setLoading(false);
     }
@@ -134,16 +114,6 @@ export default function GoogleCalendarCard({ token, lang }: GoogleCalendarCardPr
       setError(err?.message || c.error);
     } finally {
       setSyncing(false);
-    }
-  };
-
-  const copyFeed = async () => {
-    try {
-      await navigator.clipboard.writeText(feedUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* clipboard may be blocked */
     }
   };
 
@@ -225,36 +195,6 @@ export default function GoogleCalendarCard({ token, lang }: GoogleCalendarCardPr
           {notice}
         </p>
       )}
-
-      <div className="mt-4 border-t border-slate-100 pt-3">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{c.fallbackTitle}</p>
-        <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">{c.fallbackBody}</p>
-        <div className="mt-2 flex items-stretch gap-1.5">
-          <input
-            readOnly
-            value={feedUrl}
-            onFocus={(event) => event.currentTarget.select()}
-            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[9.5px] text-slate-500"
-          />
-          <button
-            type="button"
-            onClick={copyFeed}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[9.5px] font-bold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <Copy className="h-3 w-3" aria-hidden="true" />
-            {copied ? c.copied : c.copy}
-          </button>
-          <a
-            href="/api/holidays.ics"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[9.5px] font-bold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            {c.openFeed}
-          </a>
-        </div>
-      </div>
     </div>
   );
 }
