@@ -186,7 +186,6 @@ def run_prediction(payload):
 
     origin = str(payload.get('origin') or '')
     destination = str(payload.get('destination') or '')
-    is_holiday = int(payload.get('isHoliday') or 0)
     data_origin = STATION_ALIASES.get(origin, origin)
     data_destination = STATION_ALIASES.get(destination, destination)
 
@@ -210,8 +209,6 @@ def run_prediction(payload):
         row[column_index['is_weekend']] = 1.0 if day_of_week in (5, 6) else 0.0
     if 'hour' in column_index:
         row[column_index['hour']] = float(hour)
-    if 'is_holiday' in column_index:
-        row[column_index['is_holiday']] = float(is_holiday)
     origin_col = 'orig_' + data_origin
     destination_col = 'dest_' + data_destination
     if origin_col in column_index:
