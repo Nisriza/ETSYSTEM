@@ -1831,12 +1831,14 @@ app.get('/api/admin/system-usage', authenticateToken, async (req: any, res) => {
     const stationsByState = await db.all('SELECT state, COUNT(*) as count FROM Stations GROUP BY state ORDER BY state');
 
     // 3. What users asked the system to predict (never the historical Ridership
-    //    rows). created_at is stored in UTC; days are counted in Malaysia time.
-    let topRoutes: { origin: string; destination: string; volume: number; demandLevel: string | null }[] | null = null;
+    //    rows). People are only counted, never named; guests have no account, so
+    //    only their searches can be counted. created_at is stored in UTC; days are counted in Malaysia time.
+    let topRoutes: { origin: string; destination: string; volume: number; people: number; guestSearches: number; demandLevel: string | null }[] | null = null;
     let dailyPredictions: { date: string; low: number; medium: number; high: number; veryHigh: number; none: number }[] | null = null;
     try {
       const routes = await db.all(`
-        SELECT origin, destination, COUNT(*) AS volume, AVG(predicted_ridership) AS avg_predicted
+        SELECT origin, destination, COUNT(*) AS volume, COUNT(DISTINCT user_id) AS people,
+               COUNT(*) - COUNT(user_id) AS guest_searches, AVG(predicted_ridership) AS avg_predicted
         FROM PredictionResults
         GROUP BY origin, destination
         ORDER BY volume DESC, origin, destination
@@ -1845,7 +1847,7 @@ app.get('/api/admin/system-usage', authenticateToken, async (req: any, res) => {
       topRoutes = routes.map((r: any) => {
         const avg = r.avg_predicted === null ? null : Number(r.avg_predicted);
         const demandLevel = avg === null ? null : avg <= 50 ? 'Low' : avg <= 100 ? 'Medium' : avg <= 250 ? 'High' : 'Very High';
-        return { origin: r.origin, destination: r.destination, volume: Number(r.volume), demandLevel };
+        return { origin: r.origin, destination: r.destination, volume: Number(r.volume), people: Number(r.people), guestSearches: Number(r.guest_searches), demandLevel };
       });
 
       const MYT_MS = 8 * 60 * 60 * 1000;

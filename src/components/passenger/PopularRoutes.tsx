@@ -31,12 +31,6 @@ function hourLabel(hour: number, lang: 'en' | 'bm'): string {
   return `${h} ${part}`;
 }
 
-/** 1003 -> "1,000": a rounded number is easier to read and more honest. */
-function roughly(n: number): string {
-  const step = n >= 100 ? 10 : 1;
-  return (Math.round(n / step) * step).toLocaleString('en-MY');
-}
-
 const COPY = {
   en: {
     title: 'Popular routes',
@@ -46,7 +40,7 @@ const COPY = {
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     busiest: 'Most people',
     fewest: 'Fewest people',
-    at: (time: string, n: string) => `around ${time} (about ${n})`,
+    at: (time: string, n: string) => `${time} (average ${n} a day)`,
     week: (busy: string, quiet: string) => `Busiest day: ${busy}. Quietest day: ${quiet}.`,
   },
   bm: {
@@ -57,7 +51,7 @@ const COPY = {
     days: ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'],
     busiest: 'Paling ramai',
     fewest: 'Paling kurang',
-    at: (time: string, n: string) => `sekitar ${time} (kira-kira ${n} orang)`,
+    at: (time: string, n: string) => `${time} (purata ${n} orang sehari)`,
     week: (busy: string, quiet: string) => `Hari paling sibuk: ${busy}. Hari paling lengang: ${quiet}.`,
   },
 } as const;
@@ -92,9 +86,9 @@ export default function PopularRoutes({ lang }: { lang: 'en' | 'bm' }) {
           return (
             <li key={`${r.origin}-${r.destination}`} className="py-3 text-xs text-slate-600 leading-relaxed">
               <p className="text-sm font-bold text-slate-800">{r.origin} → {r.destination}</p>
-              <p className="mt-1.5"><span className="font-bold text-red-700">{c.busiest}:</span> {c.at(busiest, roughly(r.busiestPassengers))}</p>
+              <p className="mt-1.5"><span className="font-bold text-red-700">{c.busiest}:</span> {c.at(busiest, r.busiestPassengers.toLocaleString('en-MY'))}</p>
               {r.fewestHour !== r.busiestHour && (
-                <p><span className="font-bold text-emerald-700">{c.fewest}:</span> {c.at(hourLabel(r.fewestHour, lang), roughly(r.fewestPassengers))}</p>
+                <p><span className="font-bold text-emerald-700">{c.fewest}:</span> {c.at(hourLabel(r.fewestHour, lang), r.fewestPassengers.toLocaleString('en-MY'))}</p>
               )}
               <p>{c.week(c.days[r.busyDay], c.days[r.quietDay])}</p>
             </li>

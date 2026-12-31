@@ -41,7 +41,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
     userCounts: Record<string, number>;
     stationsByState: { state: string; count: number }[];
     /** null when the numbers could not be read. */
-    topRoutes: { origin: string; destination: string; volume: number; demandLevel: string | null }[] | null;
+    topRoutes: { origin: string; destination: string; volume: number; people: number; guestSearches: number; demandLevel: string | null }[] | null;
     dailyPredictions: DailyPredictions[] | null;
   } | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
@@ -992,7 +992,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                         route.demandLevel === 'High' ? 'bg-orange-50 text-orange-700 border-orange-200' :
                         'bg-red-50 text-red-700 border-red-200';
                       return (
-                        <div key={`${route.origin}-${route.destination}`} className="flex items-center justify-between p-3 border border-slate-50 hover:border-slate-100 rounded-xl hover:bg-slate-50/30 transition">
+                        <div key={`${route.origin}-${route.destination}`} className="flex flex-wrap items-center justify-between gap-2 p-3 border border-slate-50 hover:border-slate-100 rounded-xl hover:bg-slate-50/30 transition">
                           <div>
                             <p className="text-xs font-bold text-slate-800">{route.origin} ➔ {route.destination}</p>
                             <div className="flex items-center gap-2 mt-0.5">
@@ -1005,7 +1005,8 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                             </div>
                           </div>
                           <span className="shrink-0 whitespace-nowrap bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold px-2.5 py-0.5 rounded-lg">
-                            {'Carian: '}{route.volume}
+                            {`${route.volume} carian`}{route.people > 0 && ` oleh ${route.people} orang`}
+                            {route.guestSearches > 0 && <span className="block text-[10px] font-semibold">{`${route.guestSearches} daripada tetamu`}</span>}
                           </span>
                         </div>
                       );

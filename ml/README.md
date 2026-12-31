@@ -23,6 +23,11 @@
 
 If a file has many bad rows, or training fails, no `ets_model.zip` is made and the website keeps the old model.
 
+## Newer data counts more
+
+Train times and passenger numbers change over the years. The model learns from every year, but a row that is 120 days older counts half as much.
+So a prediction follows the present timetable, and old rows matter mostly for routes with little new data.
+
 ## Level for one date
 
 Besides one route at one hour, the training also predicts the total of all ETS trains for each of the 90 days after the last date in the data.

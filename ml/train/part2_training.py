@@ -11,6 +11,7 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 TREES = 20
 TRAIN_SHARE = 0.8  # learn from the oldest 80%, test on the newest 20%
+HALF_LIFE = 120    # days: a row this much older than the newest row counts half
 FUTURE_DAYS = 90   # how many days after the last date get a level
 LEVEL_DAYS = 120   # a day is Low or High compared with the newest 120 days
 
@@ -40,12 +41,18 @@ def make_features(rows):
     return table, pd.concat([table.drop(columns=['origin', 'destination']), stations], axis=1)
 
 
-def fit_forest(X, y, table):
+def recent_weight(rows):
+    """Newer rows count more, because train times and passenger numbers change."""
+    date = pd.to_datetime(rows['date'])
+    return (0.5 ** ((date.max() - date).dt.days / HALF_LIFE)).to_numpy()
+
+
+def fit_forest(X, y, table, weight):
     """RandomForestRegressor, made fast for millions of rows.
 
     Many rows have the same route, weekday and hour. A tree can never separate
-    them, so they are grouped: their average and their number give the same kind
-    of tree. Each tree still draws its own random sample from the single rows.
+    them, so they are grouped: their weighted average and total weight give the
+    same kind of tree. Each tree still draws its own random sample from the single rows.
     """
     y = np.asarray(y, dtype=float)
     group_of_row = table.groupby(list(table.columns), sort=False).ngroup().to_numpy()
@@ -59,10 +66,10 @@ def fit_forest(X, y, table):
     def grow(tree, seed):
         sample = np.random.default_rng(seed).integers(0, len(y), len(y))
         group = group_of_row[sample]
-        count = np.bincount(group, minlength=len(groups))
-        total = np.bincount(group, weights=y[sample], minlength=len(groups))
-        used = count > 0
-        return tree.fit(features[used], total[used] / count[used], sample_weight=count[used])
+        size = np.bincount(group, weights=weight[sample], minlength=len(groups))
+        total = np.bincount(group, weights=(weight * y)[sample], minlength=len(groups))
+        used = size > 0
+        return tree.fit(features[used], total[used] / size[used], sample_weight=size[used])
 
     seeds = np.random.SeedSequence(42).spawn(TREES)
     model.estimators_ = Parallel(n_jobs=-1, prefer='threads')(
@@ -168,12 +175,12 @@ def run(rows):
 
     print('1/3  Testing: learn from the oldest 80%, predict the newest 20%...')
     split = int(len(rows) * TRAIN_SHARE)
-    test_model = fit_forest(X[:split], y[:split], table[:split])
+    test_model = fit_forest(X[:split], y[:split], table[:split], recent_weight(rows[:split]))
     scores = measure(y[split:], test_model.predict(X[split:]))
 
     # The website model learns from every row, so new data is not left out.
     print('2/3  Training the final model with all rows...')
-    forest = fit_forest(X, y, table)
+    forest = fit_forest(X, y, table, recent_weight(rows))
 
     print('3/3  Predicting the total for each date and the next 90 days...')
     daily, daily_scores = daily_predictions(rows)

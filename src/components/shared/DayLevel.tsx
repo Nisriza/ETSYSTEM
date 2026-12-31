@@ -22,7 +22,7 @@ const COPY = {
       High: 'A little busier than a normal day.',
       'Very High': 'One of the busiest days. Book early.',
     },
-    about: (n: string) => `About ${n} passengers on all ETS trains that day.`,
+    about: (n: string) => `Predicted: ${n} passengers on all ETS trains that day.`,
     range: (from: string, to: string) => `Choose a date from ${from} to ${to}.`,
     note: 'This is for all trains on one day. For one route and time, use the planner.',
     accuracy: (n: number) => `In our tests the number was off by about ${n}%. Public holidays are not counted yet.`,
@@ -39,7 +39,7 @@ const COPY = {
       High: 'Sibuk sedikit daripada hari biasa.',
       'Very High': 'Antara hari paling sibuk. Tempah awal.',
     },
-    about: (n: string) => `Kira-kira ${n} penumpang di semua tren ETS pada hari itu.`,
+    about: (n: string) => `Ramalan: ${n} penumpang di semua tren ETS pada hari itu.`,
     range: (from: string, to: string) => `Pilih tarikh dari ${from} hingga ${to}.`,
     note: 'Ini untuk semua tren dalam satu hari. Untuk satu laluan dan masa, guna perancang.',
     accuracy: (n: number) => `Dalam ujian kami, nombor ini tersasar kira-kira ${n}%. Cuti umum belum diambil kira.`,
@@ -93,14 +93,14 @@ export default function DayLevel({ lang }: { lang: 'en' | 'bm' }) {
           <div className={`mt-3 rounded-xl border p-4 ${colors.bg} ${colors.border}`} id="day-level-result">
             <p className="text-xs text-slate-600">{show(day.date, 'long')}</p>
             <p className={`text-xl font-extrabold ${colors.text}`}>{c.levels[day.level]}</p>
-            <p className="text-xs text-slate-700 mt-1">{c.meaning[day.level]} {c.about((Math.round(day.passengers / 100) * 100).toLocaleString('en-MY'))}</p>
+            <p className="text-xs text-slate-700 mt-1">{c.meaning[day.level]} {c.about(day.passengers.toLocaleString('en-MY'))}</p>
           </div>
         ) : (
           <p className="mt-3 text-xs text-slate-600">{c.range(show(first), show(last))}</p>
         )}
       </div>
       <p className="mt-3 text-xs text-slate-500 leading-relaxed">
-        {c.note} {forecast.percentOff != null && c.accuracy(Math.round(forecast.percentOff))}
+        {c.note} {forecast.percentOff != null && c.accuracy(forecast.percentOff)}
       </p>
     </div>
   );
