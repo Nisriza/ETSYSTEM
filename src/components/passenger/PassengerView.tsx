@@ -11,6 +11,8 @@ import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from './TrainT
 import PopularRoutes from './PopularRoutes.tsx';
 import DayLevel from '../shared/DayLevel.tsx';
 import DemandInsight from './DemandInsight.tsx';
+import HolidayAlert from '../shared/HolidayAlert.tsx';
+import type { HolidayAlert as NearHoliday } from '../../lib/holidayEffect.ts';
 import AttractionChat from './AttractionChat.tsx';
 import GoogleCalendarCard from './GoogleCalendarCard.tsx';
 import HolidayCountdown from './HolidayCountdown.tsx';
@@ -47,6 +49,7 @@ export default function PassengerView({ user, token, onNewToken, onRequestLogin 
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High' | null;
     reason?: 'no_data' | 'unavailable';
     hasPastData?: boolean;
+    holiday?: NearHoliday | null;
     message?: string;
     origin?: string;
     destination?: string;
@@ -738,6 +741,7 @@ export default function PassengerView({ user, token, onNewToken, onRequestLogin 
                     {'Diagnostic Report & Estimations'}
                   </div>
 
+                  <HolidayAlert holiday={predictionResult.holiday} lang="en" />
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     {predictionResult.supported === false ? (
                       <NoPredictionNotice reason={predictionResult.reason} lang="en" />

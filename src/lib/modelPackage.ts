@@ -15,6 +15,7 @@ const PLACES: Record<string, string> = {
   'predictions_by_date.csv': 'ml/output/predictions_by_date.csv',
   'model_metadata.json': 'model_metadata.json',
   'routeFacts.json': 'src/data/routeFacts.json',
+  'holidayEffect.json': 'src/data/holidayEffect.json',
 };
 
 /** A problem with the file itself. The message is shown to the admin. */
@@ -51,7 +52,7 @@ function unzip(zip: Buffer): Map<string, Buffer> {
   return files;
 }
 
-/** The layout is written by ml/train/part3_result.py. */
+/** The layout is written by ml/START_TRAINING.py. */
 function checkForest(packed: Buffer, columns: number): boolean {
   const data = gunzipSync(packed, { maxOutputLength: MAX_SIZE });
   if (data.toString('latin1', 0, 8) !== 'ETSFORST' || data.readUInt32LE(8) !== 1) return false;
@@ -85,6 +86,7 @@ export function readModelPackage(zip: Buffer): { files: ProjectFile[]; metrics: 
       && !isNaN(Date.parse(metrics.trainedAt))
       && json('route_coverage.json').routes.length > 0
       && Object.keys(json('routeFacts.json')).length > 0
+      && json('holidayEffect.json').trees.length > 0
       && files.get('predictions_by_date.csv')!.toString('utf8', 0, 5) === 'date,'
       && files.get('cleaning_summary.csv')!.toString('utf8', 0, 5) === 'file,';
   } catch { /* good stays false */ }

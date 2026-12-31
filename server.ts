@@ -1003,6 +1003,7 @@ app.post('/api/prediction', authenticateToken, async (req: any, res) => {
       predictedRidership: prediction.predictedRidership,
       demandLevel: prediction.demandLevel,
       hasPastData: prediction.hasPastData,
+      holiday: prediction.holiday ?? null,
       confidenceStd: prediction.std
     });
   } catch (error: any) {
@@ -1360,6 +1361,20 @@ async function syncGoogleHolidays(year: number) {
     return [[name, date, `google:${event?.id || `${date}:${name}`}`]];
   });
 
+  // Google moves tentative dates (Hari Raya) and gives them a new id. Coming
+  // holidays that Google no longer has are removed; past ones and the admin's own stay.
+  let removed = 0;
+  if (rows.length >= 10) {
+    const old = await db.all(
+      `DELETE FROM Holidays
+        WHERE source = 'google' AND date LIKE ? AND date >= ?
+          AND external_uid NOT IN (${rows.map(() => '?').join(', ')})
+       RETURNING id`,
+      [`${year}-%`, malaysiaToday(), ...rows.map((row) => row[2])]
+    );
+    removed = old.length;
+  }
+
   // One statement for the whole year: all of it is saved, or none of it.
   // Holidays already in the table are left as they are.
   const added = rows.length
@@ -1375,27 +1390,19 @@ async function syncGoogleHolidays(year: number) {
     year,
     fetched: events.length,
     created: added.length,
+    removed,
     skipped: events.length - added.length,
     calendarId: GOOGLE_HOLIDAY_CALENDAR_ID,
   };
 }
 
-// Best-effort automatic sync: when the year's rows have never been imported,
-// pull them the first time the holiday list is requested. The in-memory TTL keeps it to one attempt per instance.
+// Best-effort automatic sync when the holiday list is requested, at most every
+// 6 hours per instance, so dates that Google changes are changed here too.
 async function ensureGoogleHolidaysSynced(year: number): Promise<void> {
   const cached = googleHolidaySyncCache.get(year);
   if (cached && Date.now() - cached.at < GOOGLE_HOLIDAY_SYNC_TTL_MS) return;
 
   try {
-    const db = await getDB();
-    const existing = await db.get(
-      "SELECT COUNT(*) AS count FROM Holidays WHERE source = 'google' AND date LIKE ?",
-      [`${year}-%`]
-    );
-    if (Number(existing?.count) > 0) {
-      googleHolidaySyncCache.set(year, { at: Date.now(), result: { already: true } });
-      return;
-    }
     const result = await syncGoogleHolidays(year);
     googleHolidaySyncCache.set(year, { at: Date.now(), result });
   } catch (error) {

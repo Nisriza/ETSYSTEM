@@ -31,6 +31,7 @@ const COPY = {
     accuracy: (n: number) => `In our tests the number was off by about ${n}%.`,
     holidays: 'Malaysian public holidays are counted.',
     noHolidays: 'Public holidays are not counted yet.',
+    busy: 'Very High dates near holidays',
     onHoliday: (name: string) => `Public holiday: ${name}`,
     nearHoliday: (name: string, day: string) => `Near a public holiday: ${name} (${day})`,
   },
@@ -52,6 +53,7 @@ const COPY = {
     accuracy: (n: number) => `Dalam ujian kami, nombor ini tersasar kira-kira ${n}%.`,
     holidays: 'Cuti umum Malaysia telah diambil kira.',
     noHolidays: 'Cuti umum belum diambil kira.',
+    busy: 'Tarikh Sangat Tinggi berhampiran cuti',
     onHoliday: (name: string) => `Cuti umum: ${name}`,
     nearHoliday: (name: string, day: string) => `Berhampiran cuti umum: ${name} (${day})`,
   },
@@ -84,6 +86,15 @@ export default function DayLevel({ lang }: { lang: 'en' | 'bm' }) {
   const last = forecast.days[forecast.days.length - 1].date;
   const day = forecast.days.find((d) => d.date === date);
   const colors = day && LEVEL_COLORS[day.level];
+  const short = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(c.locale, { day: 'numeric', month: 'short' });
+  // Very High days next to each other become one line, named after the first holiday.
+  const busy: { from: string; to: string; name: string }[] = [];
+  forecast.days.forEach((d, i) => {
+    if (d.level !== 'Very High' || !d.holiday) return;
+    const last = busy[busy.length - 1];
+    if (last && last.to === forecast.days[i - 1]?.date) last.to = d.date;
+    else busy.push({ from: d.date, to: d.date, name: d.holiday.name });
+  });
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="day-level-card">
@@ -115,6 +126,25 @@ export default function DayLevel({ lang }: { lang: 'en' | 'bm' }) {
           <p className="mt-3 text-xs text-slate-600">{c.range(show(first), show(last))}</p>
         )}
       </div>
+      {busy.length > 0 && (
+        <div className="mt-4" id="day-level-busy">
+          <p className="text-xs font-semibold text-slate-700">{c.busy}</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {busy.map((b) => (
+              <li key={b.from}>
+                <button
+                  type="button"
+                  onClick={() => setDate(b.from)}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left text-xs hover:bg-red-100 cursor-pointer"
+                >
+                  <span className="font-semibold text-slate-800">{b.name}</span>
+                  <span className="whitespace-nowrap font-bold text-red-700">{b.from === b.to ? short(b.from) : `${short(b.from)} – ${short(b.to)}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="mt-3 text-xs text-slate-500 leading-relaxed">
         {c.note} {forecast.percentOff != null && c.accuracy(forecast.percentOff)}{' '}
         {forecast.usesHolidays ? c.holidays : c.noHolidays}

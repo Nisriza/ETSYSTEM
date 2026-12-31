@@ -25,7 +25,7 @@ const COPY = {
     } as Record<DemandLevel, string>,
     howTitle: 'How is this predicted?',
     howBody:
-      'We looked at past travel records for this route and learned how many people usually travel on this day of the week and in this hour. Low is 50 people or fewer, Medium is 51–100, High is 101–250, and Very High is more than 250.',
+      'We looked at past travel records for this route and learned how many people usually travel on this day of the week and in this hour. Around public holidays we adjust the number, using the newest dates from Google Calendar. Low is 50 people or fewer, Medium is 51–100, High is 101–250, and Very High is more than 250.',
     howDisclaimer: 'This counts people on your route only. The same train also carries people going to other stations, and the real crowd can be different on the day.',
   },
   bm: {
@@ -40,7 +40,7 @@ const COPY = {
     } as Record<DemandLevel, string>,
     howTitle: 'Bagaimana ini diramal?',
     howBody:
-      'Kami melihat rekod perjalanan lepas bagi laluan ini dan mempelajari berapa ramai orang biasanya bergerak pada hari dan jam ini. Rendah ialah 50 orang atau kurang, Sederhana 51–100, Tinggi 101–250, dan Sangat Tinggi lebih daripada 250.',
+      'Kami melihat rekod perjalanan lepas bagi laluan ini dan mempelajari berapa ramai orang biasanya bergerak pada hari dan jam ini. Berhampiran cuti umum, angka ini dilaraskan mengikut tarikh terkini dari Google Calendar. Rendah ialah 50 orang atau kurang, Sederhana 51–100, Tinggi 101–250, dan Sangat Tinggi lebih daripada 250.',
     howDisclaimer: 'Angka ini hanya mengira penumpang di laluan anda. Tren yang sama turut membawa penumpang ke stesen lain, dan kesesakan sebenar mungkin berbeza pada hari tersebut.',
   },
 } as const;

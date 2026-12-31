@@ -15,7 +15,6 @@ __pycache__
 
 # Training code is used on the laptop only. ml/dataset is needed by the build.
 ml/START_TRAINING.py
-ml/train
 ml/output/*.csv
 ml/output/ets_model.zip
 test_dataset.csv

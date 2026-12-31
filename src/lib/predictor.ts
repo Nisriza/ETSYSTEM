@@ -1,4 +1,4 @@
-import { getDB } from '../db/sqlite.ts';
+import { holidayEffect, type HolidayAlert } from './holidayEffect.ts';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
@@ -155,6 +155,8 @@ export interface PredictionResult {
   std?: number;
   message?: string;
   reason?: NoPredictionReason;
+  /** The holiday on or near the travel date. */
+  holiday?: HolidayAlert | null;
 }
 
 /** No number and no level: a made-up estimate would look like an empty train. */
@@ -177,11 +179,8 @@ export async function predictRidership(
   dateStr: string,
   timeStr: string
 ): Promise<PredictionResult> {
-  const db = await getDB();
-
-  // 1. Holiday Check (actual DB record; no fabricated holiday)
-  const isHolidayRecord = await db.get('SELECT id FROM Holidays WHERE date = ?', [dateStr]);
-  const isHolidayFlag = isHolidayRecord ? 1 : 0;
+  // 1. Holidays: the newest dates from Google Calendar and the admin page.
+  const holidays = await holidayEffect(dateStr);
 
   // 2. Run inference. Vercel functions cannot spawn a child process, so there
   //    the model lives in the Python function at /api/predict. Local dev still
@@ -206,7 +205,6 @@ export async function predictRidership(
           destination,
           date: dateStr,
           time: timeStr,
-          isHoliday: isHolidayFlag,
         }),
       });
       if (!res.ok) throw new Error(`Predictor returned ${res.status}`);
@@ -215,7 +213,7 @@ export async function predictRidership(
       const scriptPath = path.resolve(process.cwd(), 'api', 'predict.py');
       const { stdout } = await execFileAsync('python', [
         scriptPath,
-        JSON.stringify({ origin, destination, date: dateStr, time: timeStr, isHoliday: isHolidayFlag }),
+        JSON.stringify({ origin, destination, date: dateStr, time: timeStr }),
       ]);
       result = JSON.parse(stdout.trim());
     }
@@ -234,7 +232,8 @@ export async function predictRidership(
     return noPrediction('unavailable');
   }
 
-  prediction = Math.max(1, Math.min(Math.round(prediction), 650));
+  // 3. The model gives a normal day; holidays make it busier or quieter.
+  prediction = Math.max(1, Math.min(Math.round(prediction * holidays.factor), 650));
 
   // Determine Demand Level Badge
   let demandLevel: DemandLevel = 'Low';
@@ -250,6 +249,7 @@ export async function predictRidership(
     demandLevel,
     hasPastData,
     std,
+    holiday: holidays.alert,
     ...(hasPastData ? {} : { message: 'No past data for this route: rough estimate.' }),
   };
 }

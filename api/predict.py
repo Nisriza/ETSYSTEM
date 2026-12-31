@@ -7,7 +7,7 @@ prediction moved into its own Python function.
 
 Vercel caps a Python function bundle at 225 MB. scikit-learn imports SciPy
 (~200 MB on Linux), so this function deliberately uses only the Python standard
-library: the RandomForest is exported by ``ml/train/part3_result.py`` to
+library: the RandomForest is exported by ``ml/START_TRAINING.py`` to
 ``ml/output/model_forest.bin.gz`` and walked directly. Feature names live in
 ``ml/output/model_columns.json``. Cold start reads ~12 MB instead of a 143 MB pickle.
 """

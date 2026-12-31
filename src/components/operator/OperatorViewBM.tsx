@@ -11,6 +11,8 @@ import {
 import { apiFetch } from '../../lib/api.ts';
 import RidershipAnalytics from './RidershipAnalytics.tsx';
 import DayLevel from '../shared/DayLevel.tsx';
+import HolidayAlert from '../shared/HolidayAlert.tsx';
+import type { HolidayAlert as NearHoliday } from '../../lib/holidayEffect.ts';
 import TrainTimeSelect, { NoPredictionNotice, RoughEstimateNote } from '../passenger/TrainTimeSelect.tsx';
 
 // The map library is only downloaded when this page needs it.
@@ -40,6 +42,7 @@ export default function OperatorViewBM({ user, token, onNewToken }: OperatorView
     supported?: boolean;
     reason?: 'no_data' | 'unavailable';
     hasPastData?: boolean;
+    holiday?: NearHoliday | null;
     predictedRidership: number;
     demandLevel: 'Low' | 'Medium' | 'High' | 'Very High';
   } | null>(null);
@@ -546,6 +549,7 @@ export default function OperatorViewBM({ user, token, onNewToken }: OperatorView
                     </div>
                   ) : (
                   <>
+                  <HolidayAlert holiday={predictionResult.holiday} lang="bm" />
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ramalan Penumpang'}</p>
