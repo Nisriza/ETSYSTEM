@@ -96,6 +96,34 @@ export function getDailyPredictions(limit: number, csv: string): DailyPrediction
   }
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * The CSV the admin downloads: one line per calendar date (1 Jan to 31 Dec),
+ * the average of that date in every year. The level compares the dates with each
+ * other: the quietest quarter is Low, the busiest quarter is Very High.
+ */
+export function averageByCalendarDate(csv: string): string {
+  const dates = new Map<string, DailyPredictionRow[]>();
+  for (const row of getDailyPredictions(Infinity, csv)) {
+    const key = row.date.slice(5); // "2026-01-08" -> "01-08"
+    dates.set(key, [...(dates.get(key) ?? []), row]);
+  }
+  const average = (rows: DailyPredictionRow[], pick: (r: DailyPredictionRow) => number) =>
+    Math.round(rows.reduce((sum, r) => sum + pick(r), 0) / rows.length);
+  const lines = [...dates].sort(([a], [b]) => a.localeCompare(b)).map(([key, rows]) => ({
+    date: `${Number(key.slice(3))} ${MONTHS[Number(key.slice(0, 2)) - 1]}`,
+    years: rows.length,
+    actual: average(rows, (r) => r.actual_ridership ?? 0),
+    predicted: average(rows, (r) => r.predicted_ridership),
+  }));
+  const sorted = lines.map((l) => l.predicted).sort((a, b) => a - b);
+  const limit = (share: number) => sorted[Math.ceil(sorted.length * share) - 1];
+  const level = (n: number) => (n <= limit(0.25) ? 'Low' : n <= limit(0.5) ? 'Medium' : n <= limit(0.75) ? 'High' : 'Very High');
+  return ['date,years_counted,average_actual,average_predicted,demand_level',
+    ...lines.map((l) => [l.date, l.years, l.actual, l.predicted, level(l.predicted)].join(','))].join('\n') + '\n';
+}
+
 /**
  * Runs a prediction for a route based on date, time, origin, and destination.
  * The model is read by api/predict.py.

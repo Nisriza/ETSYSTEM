@@ -582,7 +582,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'ets_predictions_by_date.csv';
+      a.download = 'ets_average_by_date.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1683,7 +1683,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the 12 newest dates with real numbers. The CSV also has every older date and the next 90 days.'}</p>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the 12 newest dates with real numbers. The CSV has one line for each date, 1 Jan to 31 Dec: the average of all years.'}</p>
               </div>
             )}
           </div>

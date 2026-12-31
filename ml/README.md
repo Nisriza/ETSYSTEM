@@ -50,7 +50,7 @@ These are inside `ets_model.zip`. The website puts them in place after the uploa
 - `ml/output/model_forest.bin.gz`, `ml/output/model_columns.json` - the trained model
 - `ml/output/route_coverage.json` - routes the model knows
 - `model_metadata.json` - scores shown on the admin page, and the level of each of the next 90 days
-- `ml/output/predictions_by_date.csv` - actual and predicted passengers for each date, then the next 90 days; the admin can download it
+- `ml/output/predictions_by_date.csv` - actual and predicted passengers for each date, then the next 90 days. The admin downloads a short version: one line per date from 1 Jan to 31 Dec, the average of all years
 - `src/data/routeFacts.json` - recent train hours and popular routes
 
 ## Data separation

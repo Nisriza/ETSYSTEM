@@ -15,7 +15,7 @@ import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { TOO_MANY, clearWrong, countWrong, isBlocked, visitorAddress } from './src/lib/passwordAttempts.ts';
 import { getMonths, getPastRidership, monthKey } from './src/lib/pastRidership.ts';
-import { predictRidership, getModelMetrics, getDailyPredictions } from './src/lib/predictor.ts';
+import { predictRidership, getModelMetrics, getDailyPredictions, averageByCalendarDate } from './src/lib/predictor.ts';
 import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
 import { addRows, getDataFiles, isDataFile, readDataFile } from './src/lib/historicalData.ts';
 import { PackageError, readModelPackage } from './src/lib/modelPackage.ts';
@@ -2316,8 +2316,8 @@ app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) =
     const csv = await readFile('ml/output/predictions_by_date.csv');
     if (!csv) return res.status(404).json({ error: 'No predictions yet. Upload a model first.' });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="ets_predictions_by_date.csv"');
-    res.send(csv);
+    res.setHeader('Content-Disposition', 'attachment; filename="ets_average_by_date.csv"');
+    res.send(averageByCalendarDate(csv.toString('utf8')));
   } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to download the predictions.' }); }
 });
 

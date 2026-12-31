@@ -581,7 +581,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'ets_predictions_by_date.csv';
+      a.download = 'ets_average_by_date.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1682,7 +1682,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terbaharu yang ada angka sebenar. CSV turut mengandungi semua tarikh lama dan 90 hari akan datang.'}</p>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terbaharu yang ada angka sebenar. CSV ada satu baris bagi setiap tarikh, 1 Jan hingga 31 Dis: purata semua tahun.'}</p>
               </div>
             )}
           </div>
