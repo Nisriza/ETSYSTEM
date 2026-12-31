@@ -2,7 +2,7 @@
 
 A web-based ridership prediction and travel planning system for Malaysia's **Electric Train Service (ETS)**.
 
-Riders can check how busy a route is likely to be, plan around public holidays, and save trips. Operators can file monthly reports, and administrators manage users, stations, routes, holidays, the ML model and the dataset. The UI is available in **English** (`/`) and **Bahasa Malaysia** (`/bm`).
+Riders can check how busy a route is likely to be, plan around public holidays, and save trips. Operators can download monthly reports, and administrators manage users, stations, routes, holidays, the ML model and the dataset. The UI is available in **English** (`/`) and **Bahasa Malaysia** (`/bm`).
 
 ---
 
