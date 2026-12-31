@@ -92,7 +92,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
     dates: number | null;
     thresholds: { lowMax: number; mediumMax: number; highMax: number } | null;
     holdoutMae: number | null;
-    rows: { date: string; actual_ridership: number; predicted_ridership: number; error: number; demand_level: 'Low' | 'Medium' | 'High' | 'Very High' }[];
+    rows: { date: string; actual_ridership: number; predicted_ridership: number; demand_level: 'Low' | 'Medium' | 'High' | 'Very High' }[];
   } | null>(null);
 
   // Profile Settings state
@@ -1617,7 +1617,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                   <div>
                     <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Per-Date Demand Forecast'}</h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {'The total of all ETS trains on each date, and on the next 90 days. Made again by every training.'}
+                      {'The total of all ETS trains on each date, as the average of all years. Made again by every training.'}
                     </p>
                   </div>
                   <button
@@ -1651,7 +1651,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                 </div>
 
                 <p className="text-[10px] text-slate-500 font-semibold mb-3">
-                  {'Daily demand bands'}: {'Low'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Medium'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'High'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Very High'} {'above'} {'(passengers per day, compared with the last 120 days)'}
+                  {'Daily demand bands'}: {'Low'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Medium'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'High'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Very High'} {'above'} {'(average passengers per day, compared with the other dates of the year)'}
                 </p>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-100">
@@ -1659,15 +1659,15 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                     <thead>
                       <tr className="bg-slate-50 text-left">
                         <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px]">{'Date'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Actual'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Predicted'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Average actual'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Average predicted'}</th>
                         <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-center">{'Demand Level'}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {dailySummary.rows.map((r) => (
                         <tr key={r.date} className="border-t border-slate-100">
-                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{r.date}</td>
+                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{new Date(`2024-${r.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</td>
                           <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.actual_ridership.toLocaleString()}</td>
                           <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.predicted_ridership.toLocaleString()}</td>
                           <td className="px-4 py-2 text-center">
@@ -1683,7 +1683,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the 12 newest dates with real numbers. The CSV has one line for each date, 1 Jan to 31 Dec: the average of all years.'}</p>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Showing the next 12 dates from today. The CSV has every date, 1 Jan to 31 Dec.'}</p>
               </div>
             )}
           </div>

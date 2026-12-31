@@ -15,7 +15,7 @@ import multer from 'multer';
 import { getDB } from './src/db/sqlite.ts';
 import { TOO_MANY, clearWrong, countWrong, isBlocked, visitorAddress } from './src/lib/passwordAttempts.ts';
 import { getMonths, getPastRidership, monthKey } from './src/lib/pastRidership.ts';
-import { predictRidership, getModelMetrics, getDailyPredictions, averageByCalendarDate } from './src/lib/predictor.ts';
+import { predictRidership, getModelMetrics, averageByCalendarDate, calendarDateCsv } from './src/lib/predictor.ts';
 import { canSave, readFile, readParts, saveFiles, savePart } from './src/lib/projectFiles.ts';
 import { addRows, getDataFiles, isDataFile, readDataFile } from './src/lib/historicalData.ts';
 import { PackageError, readModelPackage } from './src/lib/modelPackage.ts';
@@ -2317,7 +2317,7 @@ app.get('/api/admin/predictions.csv', authenticateToken, async (req: any, res) =
     if (!csv) return res.status(404).json({ error: 'No predictions yet. Upload a model first.' });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ets_average_by_date.csv"');
-    res.send(averageByCalendarDate(csv.toString('utf8')));
+    res.send(calendarDateCsv(csv.toString('utf8')));
   } catch (error: any) { res.status(502).json({ error: error.message || 'Failed to download the predictions.' }); }
 });
 
@@ -2327,15 +2327,19 @@ app.get('/api/admin/predictions/summary', authenticateToken, async (req: any, re
     const csv = (await readFile('ml/output/predictions_by_date.csv'))?.toString('utf8');
     if (!csv) return res.json({ exists: false, rows: [] });
     const daily = (await latestMetrics())?.daily;
+    const { thresholds, rows } = averageByCalendarDate(csv);
+    // The next 12 calendar dates from today; after 31 Dec comes 1 Jan.
+    const today = malaysiaToday().slice(5);
+    const next = [...rows.filter((r) => r.date >= today), ...rows.filter((r) => r.date < today)].slice(0, 12);
     res.json({
       exists: true,
       generatedAt: daily?.generatedAt ?? null,
       from: daily?.from ?? null,
       to: daily?.to ?? null,
       dates: daily?.dates ?? null,
-      thresholds: daily?.thresholds ?? null,
+      thresholds,
       holdoutMae: daily?.holdoutMae ?? null,
-      rows: getDailyPredictions(12, csv),
+      rows: next,
     });
   } catch (error: any) {
     console.error('Per-date predictions summary error:', error?.message || error);

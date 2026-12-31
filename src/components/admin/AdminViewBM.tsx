@@ -92,7 +92,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
     dates: number | null;
     thresholds: { lowMax: number; mediumMax: number; highMax: number } | null;
     holdoutMae: number | null;
-    rows: { date: string; actual_ridership: number; predicted_ridership: number; error: number; demand_level: 'Low' | 'Medium' | 'High' | 'Very High' }[];
+    rows: { date: string; actual_ridership: number; predicted_ridership: number; demand_level: 'Low' | 'Medium' | 'High' | 'Very High' }[];
   } | null>(null);
 
   // Profile Settings state
@@ -1616,7 +1616,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                   <div>
                     <h3 className="font-display font-extrabold text-slate-800 text-lg">{'Ramalan Permintaan Mengikut Tarikh'}</h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {'Jumlah penumpang semua tren ETS bagi setiap tarikh, dan bagi 90 hari akan datang. Dibuat semula pada setiap latihan.'}
+                      {'Jumlah penumpang semua tren ETS bagi setiap tarikh, iaitu purata semua tahun. Dibuat semula pada setiap latihan.'}
                     </p>
                   </div>
                   <button
@@ -1650,7 +1650,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                 </div>
 
                 <p className="text-[10px] text-slate-500 font-semibold mb-3">
-                  {'Jalur permintaan harian'}: {'Rendah'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Sederhana'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'Tinggi'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Sangat Tinggi'} {'melebihinya'} {'(penumpang sehari, berbanding 120 hari terakhir)'}
+                  {'Jalur permintaan harian'}: {'Rendah'} ≤ {dailySummary.thresholds.lowMax.toLocaleString()} · {'Sederhana'} ≤ {dailySummary.thresholds.mediumMax.toLocaleString()} · {'Tinggi'} ≤ {dailySummary.thresholds.highMax.toLocaleString()} · {'Sangat Tinggi'} {'melebihinya'} {'(purata penumpang sehari, berbanding tarikh lain dalam setahun)'}
                 </p>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-100">
@@ -1658,15 +1658,15 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                     <thead>
                       <tr className="bg-slate-50 text-left">
                         <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px]">{'Tarikh'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Sebenar'}</th>
-                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Ramalan'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Purata sebenar'}</th>
+                        <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-right">{'Purata ramalan'}</th>
                         <th className="px-4 py-2.5 font-extrabold text-slate-500 uppercase tracking-wider text-[10px] text-center">{'Tahap Permintaan'}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {dailySummary.rows.map((r) => (
                         <tr key={r.date} className="border-t border-slate-100">
-                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{r.date}</td>
+                          <td className="px-4 py-2 font-mono font-semibold text-slate-700">{new Date(`2024-${r.date}T00:00:00`).toLocaleDateString('ms-MY', { day: 'numeric', month: 'long' })}</td>
                           <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.actual_ridership.toLocaleString()}</td>
                           <td className="px-4 py-2 font-mono text-slate-600 text-right">{r.predicted_ridership.toLocaleString()}</td>
                           <td className="px-4 py-2 text-center">
@@ -1682,7 +1682,7 @@ export default function AdminViewBM({ user, token, onNewToken }: AdminViewProps)
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh terbaharu yang ada angka sebenar. CSV ada satu baris bagi setiap tarikh, 1 Jan hingga 31 Dis: purata semua tahun.'}</p>
+                <p className="text-[10px] text-slate-400 font-semibold mt-2">{'Menunjukkan 12 tarikh seterusnya dari hari ini. CSV ada semua tarikh, 1 Jan hingga 31 Dis.'}</p>
               </div>
             )}
           </div>

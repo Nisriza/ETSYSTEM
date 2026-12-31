@@ -99,11 +99,11 @@ export function getDailyPredictions(limit: number, csv: string): DailyPrediction
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * The CSV the admin downloads: one line per calendar date (1 Jan to 31 Dec),
- * the average of that date in every year. The level compares the dates with each
- * other: the quietest quarter is Low, the busiest quarter is Very High.
+ * One row per calendar date (1 Jan to 31 Dec), the average of that date in every
+ * year. The level compares the dates with each other: the quietest quarter is
+ * Low, the busiest quarter is Very High.
  */
-export function averageByCalendarDate(csv: string): string {
+export function averageByCalendarDate(csv: string) {
   const dates = new Map<string, DailyPredictionRow[]>();
   for (const row of getDailyPredictions(Infinity, csv)) {
     const key = row.date.slice(5); // "2026-01-08" -> "01-08"
@@ -111,17 +111,27 @@ export function averageByCalendarDate(csv: string): string {
   }
   const average = (rows: DailyPredictionRow[], pick: (r: DailyPredictionRow) => number) =>
     Math.round(rows.reduce((sum, r) => sum + pick(r), 0) / rows.length);
-  const lines = [...dates].sort(([a], [b]) => a.localeCompare(b)).map(([key, rows]) => ({
-    date: `${Number(key.slice(3))} ${MONTHS[Number(key.slice(0, 2)) - 1]}`,
+  const averages = [...dates].sort(([a], [b]) => a.localeCompare(b)).map(([date, rows]) => ({
+    date,
     years: rows.length,
-    actual: average(rows, (r) => r.actual_ridership ?? 0),
-    predicted: average(rows, (r) => r.predicted_ridership),
+    actual_ridership: average(rows, (r) => r.actual_ridership ?? 0),
+    predicted_ridership: average(rows, (r) => r.predicted_ridership),
   }));
-  const sorted = lines.map((l) => l.predicted).sort((a, b) => a - b);
+  const sorted = averages.map((r) => r.predicted_ridership).sort((a, b) => a - b);
   const limit = (share: number) => sorted[Math.ceil(sorted.length * share) - 1];
-  const level = (n: number) => (n <= limit(0.25) ? 'Low' : n <= limit(0.5) ? 'Medium' : n <= limit(0.75) ? 'High' : 'Very High');
-  return ['date,years_counted,average_actual,average_predicted,demand_level',
-    ...lines.map((l) => [l.date, l.years, l.actual, l.predicted, level(l.predicted)].join(','))].join('\n') + '\n';
+  const thresholds = { lowMax: limit(0.25), mediumMax: limit(0.5), highMax: limit(0.75) };
+  const level = (n: number): DemandLevel =>
+    n <= thresholds.lowMax ? 'Low' : n <= thresholds.mediumMax ? 'Medium' : n <= thresholds.highMax ? 'High' : 'Very High';
+  return { thresholds, rows: averages.map((r) => ({ ...r, demand_level: level(r.predicted_ridership) })) };
+}
+
+/** The CSV the admin downloads. */
+export function calendarDateCsv(csv: string): string {
+  const lines = averageByCalendarDate(csv).rows.map((r) => {
+    const [month, day] = r.date.split('-').map(Number);
+    return [`${day} ${MONTHS[month - 1]}`, r.years, r.actual_ridership, r.predicted_ridership, r.demand_level].join(',');
+  });
+  return ['date,years_counted,average_actual,average_predicted,demand_level', ...lines].join('\n') + '\n';
 }
 
 /**
