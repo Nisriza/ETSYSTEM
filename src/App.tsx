@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { User } from './types.ts';
 import LoginView from './components/auth/LoginView.tsx';
 import LandingPage from './components/landing/LandingPage.tsx';
-import type { AuthMode } from './components/auth/AuthHoverCard.tsx';
 import PassengerView from './components/passenger/PassengerView.tsx';
 import PassengerViewBM from './components/passenger/PassengerViewBM.tsx';
 import OperatorView from './components/operator/OperatorView.tsx';
@@ -38,7 +37,6 @@ function AppContent() {
   const [showLogin, setShowLogin] = useState(
     () => typeof window !== 'undefined' && hasOAuthCallbackInUrl()
   );
-  const [loginMode, setLoginMode] = useState<AuthMode>('signin');
   const lang = window.location.pathname.startsWith('/bm') ? 'bm' : 'en';
   const isBM = lang === 'bm';
 
@@ -208,33 +206,11 @@ function AppContent() {
   };
 
   /**
-   * Guest access from the landing page. The same `/api/auth/guest` endpoint is
-   * used by the login card; doing it here saves the user a second click.
-   */
-  const handleGuestLogin = async () => {
-    let res: Response;
-    try {
-      res = await apiFetch('/api/auth/guest', { method: 'POST' });
-    } catch {
-      throw new Error(isBM ? 'Ralat rangkaian. Sila cuba lagi.' : 'Network error. Please try again.');
-    }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(
-        data?.error || (isBM ? 'Tidak dapat memulakan sesi tetamu.' : 'Could not start a guest session.')
-      );
-    }
-    localStorage.removeItem('show_tutorial');
-    handleLoginSuccess(data.user, data.token);
-  };
-
-  /**
-   * Opened from a locked card (travel recommendations). A guest still has a
+   * Opened from a locked card (travel recommendations) or the guest header. A guest still has a
    * session, so end it first — otherwise the login screen would never render.
    */
   const requestLogin = async () => {
     await handleLogout();
-    setLoginMode('signin');
     setShowLogin(true);
   };
 
@@ -256,7 +232,6 @@ function AppContent() {
     localStorage.removeItem('user_token');
     // Return to the public information page, not straight to the login card.
     setShowLogin(false);
-    setLoginMode('signin');
   };
 
   if (initializing) {
@@ -274,7 +249,6 @@ function AppContent() {
         <LoginView
           onLoginSuccess={handleLoginSuccess}
           initialError={authNotice}
-          initialMode={loginMode}
           onBackToLanding={() => {
             setShowLogin(false);
             setAuthNotice(null);
@@ -288,11 +262,10 @@ function AppContent() {
     return (
       <LandingPage
         lang={isBM ? 'bm' : 'en'}
-        onAuth={(mode) => {
-          setLoginMode(mode);
+        onStart={() => {
           setShowLogin(true);
+          window.scrollTo(0, 0);
         }}
-        onGuest={handleGuestLogin}
       />
     );
   }
@@ -308,7 +281,6 @@ function AppContent() {
             <div>
               <h1 className="font-display font-extrabold text-[#111827] text-base md:text-lg tracking-tight leading-none flex items-center gap-1.5">
                 {'ETS Rider Predict System'}
-                <span className="text-[10px] font-bold bg-[#d9e8f5] text-[#3162a6] px-1.5 py-0.5 rounded-full uppercase tracking-wider">{isBM ? 'PRO' : 'PRO'}</span>
               </h1>
               <p className="text-[10.5px] text-[#64748b] font-medium mt-1">
                 {isBM ? 'Sistem Ramalan Ridership Pengangkutan Awam & Perancangan Perjalanan' : 'Public Transport Ridership Prediction & Travel Planning System'}
@@ -357,7 +329,7 @@ function AppContent() {
             {user.role === 'guest' ? (
               <button
                 id="btn-guest-signin"
-                onClick={handleLogout}
+                onClick={requestLogin}
                 className="sleek-btn-secondary border-[#b6d3ea] bg-white p-2 py-1.5 text-xs font-bold text-[#3162a6] hover:bg-[#eef5fb] flex items-center gap-1 cursor-pointer"
               >
                 <LogIn className="h-3.5 w-3.5" />

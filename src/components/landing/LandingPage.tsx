@@ -1,23 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Accessibility,
   ArrowRight,
   ArrowUpRight,
-  Briefcase,
+  Bot,
   CalendarDays,
   Check,
   ChevronDown,
   Clock,
-  Loader2,
   MapPin,
-  MoonStar,
-  Plug,
-  Snowflake,
   Train,
-  UtensilsCrossed,
 } from 'lucide-react';
-import AuthHoverCard from '../auth/AuthHoverCard.tsx';
-import type { AuthMode } from '../auth/AuthHoverCard.tsx';
 import EtsNetworkMap from '../shared/EtsNetworkMap.tsx';
 import TrainTimeSelect from '../passenger/TrainTimeSelect.tsx';
 import { ETS_STATIONS } from '../../lib/etsNetwork.ts';
@@ -25,8 +17,8 @@ import { apiFetch } from '../../lib/api.ts';
 
 interface LandingPageProps {
   lang: 'en' | 'bm';
-  onAuth: (mode: AuthMode) => void;
-  onGuest: () => Promise<void>;
+  /** Opens the login page, where sign in, register and guest access live. */
+  onStart: () => void;
 }
 
 interface Station {
@@ -60,27 +52,6 @@ const CREDITS = [
       'https://commons.wikimedia.org/wiki/File:Class_93_ETS_204_train_at_Butterworth_Railway_Station,_Penang,_Malaysia.jpg',
   },
   {
-    title: 'Class 94 ETS 306 at KL Sentral platform',
-    author: '*angys*',
-    license: 'CC BY-SA 4.0',
-    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
-    source: 'https://commons.wikimedia.org/wiki/File:Class_94_ETS_306_at_KL_Sentral_platform_(260705).jpg',
-  },
-  {
-    title: 'KTM ETS Class 93 interior',
-    author: 'Cmglee',
-    license: 'CC BY-SA 4.0',
-    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
-    source: 'https://commons.wikimedia.org/wiki/File:Cmglee_KTM_ETS_Class_93_interior.jpg',
-  },
-  {
-    title: 'KTM ETS Class 93 at Butterworth',
-    author: '*angys*',
-    license: 'CC BY-SA 4.0',
-    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
-    source: 'https://commons.wikimedia.org/wiki/File:KTM_ETS_Class_93_Butterworth_(230926).jpg',
-  },
-  {
     title: 'KTM ETS Kuala Lumpur',
     author: 'A2613',
     license: 'CC BY-SA 4.0',
@@ -89,47 +60,25 @@ const CREDITS = [
   },
 ];
 
-const FACILITY_ICONS = {
-  power: Plug,
-  prayer: MoonStar,
-  buffet: UtensilsCrossed,
-  luggage: Briefcase,
-  accessible: Accessibility,
-  air: Snowflake,
-} as const;
-
-type FacilityKey = keyof typeof FACILITY_ICONS;
-
-const CLASS_TONE = {
-  platinum: 'bg-brand-700',
-  gold: 'bg-gold-400',
-  silver: 'bg-slate-400',
-} as const;
-
 const BAND_DOTS = ['bg-brand-300', 'bg-brand-500', 'bg-gold-400', 'bg-red-500'] as const;
 
 const COPY = {
   en: {
     utilityLeft: 'KTM ETS · Electric Train Service',
     nav: {
+      ai: 'AI travel guide',
       about: 'About ETS',
       network: 'The corridor',
       timetable: 'Timetable',
-      services: 'ETS vs others',
-      classes: 'Classes',
-      onboard: 'On board',
       predict: 'How it works',
       faq: 'FAQ',
     },
-    signIn: 'Sign In',
-    register: 'Register',
     hero: {
       kicker: 'Malaysia’s Electric Train Service',
       title: 'Know the crowd before you board.',
       body: 'ETS Rider Predict turns historical ridership and public-holiday data into a clear forecast for your route, date and departure time — so you can pick a quieter coach, a calmer hour, or a different day.',
-      primary: 'Sign in to predict',
-      secondary: 'Continue as guest',
-      registerLink: 'New here? Create an account',
+      primary: 'Click here to predict',
+      secondary: 'See the AI travel guide',
       credit: 'Photo: philip.mallis · CC BY-SA 2.0',
       stats: [
         ['46', 'ETS stops on the network'],
@@ -145,10 +94,30 @@ const COPY = {
       date: 'Travel date',
       time: 'Departure time',
       cta: 'Get the forecast',
-      note: 'Sign in or continue as guest to run a prediction. Nothing is booked or charged.',
+      note: 'Free to use. Nothing is booked or charged.',
       err: 'Choose a departure and destination station.',
       same: 'The departure and destination cannot be the same station.',
-      guestError: 'Could not start a guest session. Please try again.',
+    },
+    ai: {
+      eyebrow: 'Travel ideas by Google AI',
+      title: 'Arriving soon? Ask Google AI where to go.',
+      body: 'After your forecast, chat with Google Gemini about what is around your destination station. It suggests places to eat, visit and take photos, so the trip is planned beyond the train.',
+      points: [
+        'Suggestions within 10 km of your ETS station',
+        'Food, attractions, night markets, history and shopping',
+        'Ask in English or Bahasa Melayu',
+      ],
+      cta: 'Plan my trip with AI',
+      note: 'Free with a passenger account.',
+      chatTitle: 'AI nearby explorer',
+      sample: 'Example chat',
+      question: 'I have one afternoon in Ipoh. Where should I go?',
+      answer: 'Stay around the old town, close to Ipoh station. These are easy to combine in one afternoon:',
+      places: [
+        ['Concubine Lane', 'Shopping'],
+        ['Birch Memorial Clock Tower', 'Historical'],
+        ['Kong Heng Square', 'Food'],
+      ],
     },
     network: {
       eyebrow: 'The corridor',
@@ -156,20 +125,6 @@ const COPY = {
       body: 'Tap a station to see where you can go without changing trains.',
       footnote:
         'Stations and direct connections follow KTMB’s ETS timetable effective 1 January 2027. The map is schematic, not to scale.',
-    },
-    services: {
-      eyebrow: 'ETS vs other KTMB services',
-      title: 'What makes ETS different',
-      body: 'KTMB runs several train products on the same west-coast corridor. They can look similar on a map, but they differ in stopping pattern, booking and the kind of journey they are built for.',
-      headers: ['Service', 'Where it runs', 'Stopping pattern', 'Booking'],
-      rows: [
-        ['ETS Platinum', 'Padang Besar – KL Sentral – JB Sentral', 'Fewest stops; fastest end to end', 'Reserved seat, advance booking'],
-        ['ETS Gold', 'The same ETS corridor', 'More stops than Platinum', 'Reserved seat'],
-        ['ETS Express', 'Selected long-distance ETS trips', 'Limited stops', 'Reserved seat'],
-        ['KTM Komuter', 'Padang Besar–Butterworth, Butterworth–Ipoh, Klang Valley', 'Frequent local stops', 'No reservation; tap in and out'],
-        ['KTM Intercity / Shuttle', 'Gemas–JB Sentral and other diesel lines', 'Varies by service', 'Reserved or limited seating'],
-      ],
-      note: 'Only ETS services are covered by this forecast. Komuter, Intercity and Shuttle services are listed to show the difference — their crowds are not predicted here.',
     },
     about: {
       eyebrow: 'About ETS',
@@ -182,45 +137,6 @@ const COPY = {
         ['Padang Besar – JB Sentral', 'The corridor covered'],
       ],
       alt: 'An ETS train waiting at Butterworth railway station',
-    },
-    classes: {
-      eyebrow: 'Service classes',
-      title: 'Three ways to ride the ETS',
-      items: [
-        {
-          name: 'Platinum',
-          tone: 'platinum' as const,
-          summary: 'Fewest stops and the fastest end-to-end journeys on the corridor.',
-          points: ['Limited station calls', 'Best for Padang Besar–KL or KL–JB', 'Reserved seating'],
-        },
-        {
-          name: 'Gold',
-          tone: 'gold' as const,
-          summary: 'The middle ground: more stops than Platinum, quicker than Express.',
-          points: ['Moderate number of stops', 'Good for major city pairs', 'Reserved seating'],
-        },
-        {
-          name: 'Express',
-          tone: 'silver' as const,
-          summary: 'Limited-stop ETS trips that fill gaps between Platinum and Gold services.',
-          points: ['Selected long-distance trips', 'Fewer stops than Gold', 'Reserved seating'],
-        },
-      ],
-      note: 'Schedules and fares are set by KTMB — check ktmb.com.my before travelling.',
-    },
-    onboard: {
-      eyebrow: 'On board',
-      title: 'Inside the train',
-      intro: 'This is the typical fit-out of an ETS Class 93 set. Facilities can vary by service — confirm with KTMB before you travel.',
-      alt: 'Interior of an ETS Class 93 coach with rows of seats',
-      items: [
-        { icon: 'power' as FacilityKey, title: 'Power sockets', desc: 'Charge phones and laptops at your seat.' },
-        { icon: 'prayer' as FacilityKey, title: 'Prayer room', desc: 'A small surau is available on the train.' },
-        { icon: 'buffet' as FacilityKey, title: 'Buffet car', desc: 'Light meals, snacks and drinks on longer runs.' },
-        { icon: 'luggage' as FacilityKey, title: 'Luggage space', desc: 'Overhead racks and end-of-coach storage.' },
-        { icon: 'accessible' as FacilityKey, title: 'Accessible seating', desc: 'Priority seats and wheelchair space.' },
-        { icon: 'air' as FacilityKey, title: 'Air-conditioned', desc: 'Cooled coaches in every service class.' },
-      ],
     },
     predict: {
       eyebrow: 'How it works',
@@ -247,20 +163,9 @@ const COPY = {
       caption: 'A forecast, not a ticket count. Actual boardings can differ.',
       alt: 'An ETS train at Kuala Lumpur station',
     },
-    routes: {
-      eyebrow: 'Popular journeys',
-      title: 'Start with a corridor people actually travel',
-      action: 'Predict this route',
-      items: [
-        ['KL Sentral', 'Ipoh'],
-        ['KL Sentral', 'Butterworth'],
-        ['Ipoh', 'Padang Besar'],
-        ['KL Sentral', 'JB Sentral'],
-      ],
-    },
     faq: {
       eyebrow: 'Questions',
-      title: 'Before you sign in',
+      title: 'Before you start',
       items: [
         {
           q: 'Is this the official KTMB website?',
@@ -287,7 +192,6 @@ const COPY = {
     footer: {
       blurb: 'A ridership forecast tool that helps passengers plan around the crowd on Malaysia’s ETS corridor.',
       explore: 'Explore',
-      account: 'Account',
       credits: 'Photo credits',
       creditNote: 'Photographs are used under Creative Commons licences. Select a credit to open the original file and licence.',
       disclaimer:
@@ -301,24 +205,19 @@ const COPY = {
   bm: {
     utilityLeft: 'KTM ETS · Perkhidmatan Kereta Api Elektrik',
     nav: {
+      ai: 'Panduan AI',
       about: 'Tentang ETS',
       network: 'Koridor',
       timetable: 'Jadual',
-      services: 'ETS vs lain',
-      classes: 'Kelas',
-      onboard: 'Di dalam tren',
       predict: 'Cara ia berfungsi',
       faq: 'Soalan lazim',
     },
-    signIn: 'Log Masuk',
-    register: 'Daftar',
     hero: {
       kicker: 'Perkhidmatan Kereta Api Elektrik Malaysia',
       title: 'Ketahui kesesakan sebelum anda menaiki.',
       body: 'ETS Rider Predict menukar data ridership sejarah dan cuti umum kepada ramalan yang jelas untuk laluan, tarikh dan waktu berlepas anda — supaya anda boleh memilih gerabak yang lebih lapang, waktu yang lebih tenang, atau hari lain.',
-      primary: 'Log masuk untuk ramalan',
-      secondary: 'Teruskan sebagai tetamu',
-      registerLink: 'Baharu di sini? Cipta akaun',
+      primary: 'Klik sini untuk ramal',
+      secondary: 'Lihat panduan AI',
       credit: 'Foto: philip.mallis · CC BY-SA 2.0',
       stats: [
         ['46', 'perhentian ETS di rangkaian'],
@@ -334,10 +233,30 @@ const COPY = {
       date: 'Tarikh perjalanan',
       time: 'Waktu berlepas',
       cta: 'Dapatkan ramalan',
-      note: 'Log masuk atau teruskan sebagai tetamu untuk menjalankan ramalan. Tiada tempahan atau bayaran dibuat.',
+      note: 'Percuma. Tiada tempahan atau bayaran dibuat.',
       err: 'Pilih stesen berlepas dan destinasi.',
       same: 'Stesen asal dan destinasi tidak boleh sama.',
-      guestError: 'Tidak dapat memulakan sesi tetamu. Sila cuba lagi.',
+    },
+    ai: {
+      eyebrow: 'Cadangan perjalanan oleh Google AI',
+      title: 'Dah nak sampai? Tanya Google AI nak ke mana.',
+      body: 'Selepas dapat ramalan, berbual dengan Google Gemini tentang tempat di sekitar stesen destinasi anda. Ia mencadangkan tempat makan, tempat menarik dan lokasi bergambar, jadi perjalanan anda dirancang sampai ke destinasi.',
+      points: [
+        'Cadangan dalam 10 km dari stesen ETS anda',
+        'Makanan, tarikan, pasar malam, sejarah dan beli-belah',
+        'Tanya dalam Bahasa Melayu atau Inggeris',
+      ],
+      cta: 'Rancang trip dengan AI',
+      note: 'Percuma dengan akaun penumpang.',
+      chatTitle: 'Penjelajah AI berdekatan',
+      sample: 'Contoh perbualan',
+      question: 'Saya ada satu petang di Ipoh. Patut pergi mana?',
+      answer: 'Mulakan di bandar lama, dekat dengan stesen Ipoh. Tempat ini mudah digabungkan dalam satu petang:',
+      places: [
+        ['Concubine Lane', 'Beli-belah'],
+        ['Menara Jam Birch', 'Sejarah'],
+        ['Kong Heng Square', 'Makanan'],
+      ],
     },
     network: {
       eyebrow: 'Koridor',
@@ -345,20 +264,6 @@ const COPY = {
       body: 'Tekan stesen untuk melihat destinasi yang boleh dituju tanpa bertukar tren.',
       footnote:
         'Stesen dan sambungan terus mengikut jadual ETS KTMB berkuat kuasa 1 Januari 2027. Peta ini skematik, bukan mengikut skala.',
-    },
-    services: {
-      eyebrow: 'ETS berbanding perkhidmatan KTMB lain',
-      title: 'Apa yang membezakan ETS',
-      body: 'KTMB mengendalikan beberapa produk tren di koridor pantai barat yang sama. Pada peta ia kelihatan serupa, tetapi berbeza dari segi corak perhentian, tempahan dan jenis perjalanan.',
-      headers: ['Perkhidmatan', 'Laluan', 'Corak perhentian', 'Tempahan'],
-      rows: [
-        ['ETS Platinum', 'Padang Besar – KL Sentral – JB Sentral', 'Perhentian paling sedikit; terpantas hujung ke hujung', 'Tempat duduk ditempah, tempah awal'],
-        ['ETS Gold', 'Koridor ETS yang sama', 'Lebih banyak perhentian daripada Platinum', 'Tempat duduk ditempah'],
-        ['ETS Express', 'Perjalanan ETS jarak jauh terpilih', 'Perhentian terhad', 'Tempat duduk ditempah'],
-        ['KTM Komuter', 'Padang Besar–Butterworth, Butterworth–Ipoh, Lembah Klang', 'Perhentian tempatan yang kerap', 'Tiada tempahan; tap masuk dan keluar'],
-        ['KTM Intercity / Shuttle', 'Gemas–JB Sentral dan laluan diesel lain', 'Bergantung pada perkhidmatan', 'Tempat duduk terhad atau ditempah'],
-      ],
-      note: 'Hanya perkhidmatan ETS diliputi ramalan ini. Komuter, Intercity dan Shuttle disenaraikan untuk menunjukkan perbezaan — kesesakan mereka tidak diramal di sini.',
     },
     about: {
       eyebrow: 'Tentang ETS',
@@ -371,45 +276,6 @@ const COPY = {
         ['Padang Besar – JB Sentral', 'Koridor yang diliputi'],
       ],
       alt: 'Tren ETS menunggu di stesen kereta api Butterworth',
-    },
-    classes: {
-      eyebrow: 'Kelas perkhidmatan',
-      title: 'Tiga cara untuk menaiki ETS',
-      items: [
-        {
-          name: 'Platinum',
-          tone: 'platinum' as const,
-          summary: 'Perhentian paling sedikit dan perjalanan terpantas hujung ke hujung.',
-          points: ['Perhentian terhad', 'Terbaik untuk Padang Besar–KL atau KL–JB', 'Tempat duduk ditempah'],
-        },
-        {
-          name: 'Gold',
-          tone: 'gold' as const,
-          summary: 'Jalan tengah: lebih banyak perhentian daripada Platinum, lebih pantas daripada Express.',
-          points: ['Perhentian sederhana', 'Sesuai untuk bandar utama', 'Tempat duduk ditempah'],
-        },
-        {
-          name: 'Express',
-          tone: 'silver' as const,
-          summary: 'Perjalanan ETS perhentian terhad yang mengisi jurang antara Platinum dan Gold.',
-          points: ['Perjalanan jarak jauh terpilih', 'Lebih sedikit perhentian daripada Gold', 'Tempat duduk ditempah'],
-        },
-      ],
-      note: 'Jadual dan tambang ditetapkan oleh KTMB — semak ktmb.com.my sebelum berlepas.',
-    },
-    onboard: {
-      eyebrow: 'Di dalam tren',
-      title: 'Di dalam gerabak',
-      intro: 'Ini susun atur biasa ETS Kelas 93. Kemudahan boleh berbeza mengikut perkhidmatan — sahkan dengan KTMB sebelum berlepas.',
-      alt: 'Bahagian dalam gerabak ETS Kelas 93 dengan barisan tempat duduk',
-      items: [
-        { icon: 'power' as FacilityKey, title: 'Soket kuasa', desc: 'Cas telefon dan komputer riba di tempat duduk.' },
-        { icon: 'prayer' as FacilityKey, title: 'Ruang solat', desc: 'Surau kecil tersedia di dalam tren.' },
-        { icon: 'buffet' as FacilityKey, title: 'Gerabak bufet', desc: 'Makanan ringan, snek dan minuman untuk perjalanan jauh.' },
-        { icon: 'luggage' as FacilityKey, title: 'Ruang bagasi', desc: 'Rak di atas kepala dan ruang di hujung gerabak.' },
-        { icon: 'accessible' as FacilityKey, title: 'Tempat duduk mudah akses', desc: 'Tempat duduk keutamaan dan ruang kerusi roda.' },
-        { icon: 'air' as FacilityKey, title: 'Berhawa dingin', desc: 'Gerabak sejuk dalam setiap kelas perkhidmatan.' },
-      ],
     },
     predict: {
       eyebrow: 'Cara ia berfungsi',
@@ -436,20 +302,9 @@ const COPY = {
       caption: 'Ini ramalan, bukan kiraan tiket sebenar. Jumlah sebenar boleh berbeza.',
       alt: 'Tren ETS di stesen Kuala Lumpur',
     },
-    routes: {
-      eyebrow: 'Perjalanan popular',
-      title: 'Mula dengan laluan yang biasa ditempuh',
-      action: 'Ramal laluan ini',
-      items: [
-        ['KL Sentral', 'Ipoh'],
-        ['KL Sentral', 'Butterworth'],
-        ['Ipoh', 'Padang Besar'],
-        ['KL Sentral', 'JB Sentral'],
-      ],
-    },
     faq: {
       eyebrow: 'Soalan',
-      title: 'Sebelum anda log masuk',
+      title: 'Sebelum anda mula',
       items: [
         {
           q: 'Adakah ini laman rasmi KTMB?',
@@ -476,7 +331,6 @@ const COPY = {
     footer: {
       blurb: 'Alat ramalan ridership yang membantu penumpang merancang perjalanan mengelak kesesakan di koridor ETS Malaysia.',
       explore: 'Jelajah',
-      account: 'Akaun',
       credits: 'Kredit foto',
       creditNote: 'Foto digunakan di bawah lesen Creative Commons. Pilih kredit untuk membuka fail asal dan lesen.',
       disclaimer:
@@ -496,7 +350,7 @@ function todayIso(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps) {
+export default function LandingPage({ lang, onStart }: LandingPageProps) {
   const c = COPY[lang];
   const [stations, setStations] = useState<Station[]>(FALLBACK_STATIONS);
   const [origin, setOrigin] = useState('KL Sentral');
@@ -504,8 +358,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
   const [travelDate, setTravelDate] = useState(todayIso);
   const [travelTime, setTravelTime] = useState('');
   const [journeyError, setJourneyError] = useState<string | null>(null);
-  const [guestBusy, setGuestBusy] = useState(false);
-  const [guestError, setGuestError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -541,19 +393,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
     window.location.href = target === 'bm' ? '/bm' : '/';
   };
 
-  const startGuest = async () => {
-    if (guestBusy) return;
-    setGuestError(null);
-    setGuestBusy(true);
-    try {
-      await onGuest();
-    } catch (error: any) {
-      setGuestError(error?.message || c.planner.guestError);
-    } finally {
-      setGuestBusy(false);
-    }
-  };
-
   const submitJourney = (event: React.FormEvent) => {
     event.preventDefault();
     if (!origin || !destination) {
@@ -565,7 +404,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
       return;
     }
     setJourneyError(null);
-    onAuth('signin');
+    onStart();
   };
 
   const selectRoute = (from: string, to: string) => {
@@ -637,35 +476,15 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
               </span>
             </a>
 
-            <nav className="hidden items-center gap-7 lg:flex" aria-label="Sections">
+            <nav className="hidden items-center gap-5 whitespace-nowrap lg:flex xl:gap-7" aria-label="Sections">
+              <a className={navLink} href="#ai-travel">{c.nav.ai}</a>
               <a className={navLink} href="#about">{c.nav.about}</a>
               <a className={navLink} href="#network">{c.nav.network}</a>
               <a className={navLink} href="#ets-timetable">{c.nav.timetable}</a>
-              <a className={navLink} href="#services">{c.nav.services}</a>
-              <a className={navLink} href="#classes">{c.nav.classes}</a>
-              <a className={navLink} href="#onboard">{c.nav.onboard}</a>
               <a className={navLink} href="#predict">{c.nav.predict}</a>
               <a className={navLink} href="#faq">{c.nav.faq}</a>
             </nav>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <AuthHoverCard
-                mode="signin"
-                lang={lang}
-                onSelect={() => onAuth('signin')}
-                className="cursor-pointer rounded-sm border border-[#dbe4ee] bg-white px-3 py-2 text-[11.5px] font-bold text-brand-800 transition hover:border-brand-200 hover:bg-brand-50"
-              >
-                {c.signIn}
-              </AuthHoverCard>
-              <AuthHoverCard
-                mode="register"
-                lang={lang}
-                onSelect={() => onAuth('register')}
-                className="cursor-pointer rounded-sm bg-gold-400 px-3 py-2 text-[11.5px] font-bold text-brand-950 transition hover:bg-gold-300"
-              >
-                {c.register}
-              </AuthHoverCard>
-            </div>
           </div>
           <div className="h-[2px] w-full bg-gold-400" />
         </div>
@@ -700,38 +519,20 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
               <div className="mt-8 flex flex-col gap-2.5 sm:flex-row sm:items-center">
                 <button
                   type="button"
-                  onClick={() => onAuth('signin')}
+                  onClick={onStart}
                   className="flex cursor-pointer items-center justify-center gap-2 rounded-sm bg-gold-400 px-5 py-3 text-[12.5px] font-extrabold text-brand-950 transition hover:bg-gold-300"
                 >
                   {c.hero.primary}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  onClick={startGuest}
-                  disabled={guestBusy}
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-sm border border-white/35 bg-brand-950/30 px-5 py-3 text-[12.5px] font-bold text-white transition hover:border-white/60 hover:bg-white/10 disabled:cursor-wait disabled:opacity-70"
+                <a
+                  href="#ai-travel"
+                  className="flex items-center justify-center gap-2 rounded-sm border border-white/35 bg-brand-950/30 px-5 py-3 text-[12.5px] font-bold text-white transition hover:border-white/60 hover:bg-white/10"
                 >
-                  {guestBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                  <Bot className="h-4 w-4 text-gold-300" aria-hidden="true" />
                   {c.hero.secondary}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAuth('register')}
-                  className="cursor-pointer px-1 py-2 text-left text-[11.5px] font-bold text-white/70 underline decoration-white/30 underline-offset-4 transition hover:text-white"
-                >
-                  {c.hero.registerLink}
-                </button>
+                </a>
               </div>
-
-              {guestError && (
-                <p
-                  role="alert"
-                  className="mt-4 max-w-xl rounded-sm border border-red-300/40 bg-red-950/60 px-3 py-2 text-[11.5px] font-medium text-red-100"
-                >
-                  {guestError}
-                </p>
-              )}
 
               <dl className="mt-12 grid max-w-lg grid-cols-3 gap-4 border-t border-white/15 pt-5">
                 {c.hero.stats.map(([value, label]) => (
@@ -848,6 +649,68 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
           </form>
         </section>
 
+        {/* Google AI travel recommendations */}
+        <section id="ai-travel" className="scroll-mt-28">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 pt-16 md:px-8 md:pt-20 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
+            <div>
+              <p className={eyebrow}>
+                <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
+                {c.ai.eyebrow}
+              </p>
+              <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight text-brand-950 md:text-3xl">
+                {c.ai.title}
+              </h2>
+              <p className="mt-4 max-w-xl text-[13px] leading-relaxed text-[#5b6b7f]">{c.ai.body}</p>
+              <ul className="mt-5 space-y-2.5">
+                {c.ai.points.map((point) => (
+                  <li key={point} className="flex items-start gap-2 text-[12.5px] font-medium text-[#334155]">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+                    {point}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={onStart}
+                className="mt-7 flex cursor-pointer items-center justify-center gap-2 rounded-sm bg-brand-700 px-5 py-3 text-[12.5px] font-bold text-white transition hover:bg-brand-800"
+              >
+                {c.ai.cta}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <p className="mt-2.5 text-[10.5px] font-medium text-[#5b6b7f]">{c.ai.note}</p>
+            </div>
+
+            <figure className="overflow-hidden rounded-md border border-[#dbe4ee] bg-[#f6f8fa]">
+              <figcaption className="flex items-center justify-between gap-3 bg-brand-950 px-4 py-3 text-white">
+                <span className="flex items-center gap-2 text-[12.5px] font-bold">
+                  <Bot className="h-4 w-4 text-gold-300" aria-hidden="true" />
+                  {c.ai.chatTitle}
+                </span>
+                <span className="text-[10.5px] font-semibold text-white/70">{c.ai.sample}</span>
+              </figcaption>
+              <div className="space-y-3 p-4 md:p-5">
+                <p className="ml-auto w-fit max-w-[85%] rounded-md bg-brand-700 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">
+                  {c.ai.question}
+                </p>
+                <div className="max-w-[92%] rounded-md border border-[#dbe4ee] bg-white px-3.5 py-3">
+                  <p className="text-[12.5px] leading-relaxed text-[#334155]">{c.ai.answer}</p>
+                  <ul className="mt-3 divide-y divide-[#eef1f5] border-t border-[#eef1f5]">
+                    {c.ai.places.map(([name, kind]) => (
+                      <li key={name} className="flex items-center justify-between gap-3 py-2.5 text-[12px]">
+                        <span className="flex items-center gap-2 font-bold text-brand-950">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden="true" />
+                          {name}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-medium text-[#5b6b7f]">{kind}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </figure>
+          </div>
+        </section>
+
         {/* Corridor */}
         <section id="network" className="scroll-mt-28">
           <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
@@ -865,64 +728,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             </div>
 
             <EtsNetworkMap lang={lang} onPlan={selectRoute} />
-          </div>
-        </section>
-
-        {/* ETS vs other KTMB services */}
-        <section id="services" className="scroll-mt-28 border-y border-[#e2e8f0] bg-[#f6f8fa]">
-          <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
-            <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
-              <div>
-                <p className={eyebrow}>
-                  <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
-                  {c.services.eyebrow}
-                </p>
-                <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight text-brand-950 md:text-3xl">
-                  {c.services.title}
-                </h2>
-              </div>
-              <p className="text-[13px] leading-relaxed text-[#5b6b7f]">{c.services.body}</p>
-            </div>
-
-            <div className="mt-8 overflow-x-auto rounded-md border border-[#dbe4ee] bg-white">
-              <table className="w-full min-w-[680px] border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-[#dbe4ee] bg-brand-950 text-white">
-                    {c.services.headers.map((header) => (
-                      <th
-                        key={header}
-                        scope="col"
-                        className="px-4 py-3 text-[10px] font-extrabold uppercase tracking-[0.12em]"
-                      >
-                        {header}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.services.rows.map((row, index) => (
-                    <tr
-                      key={row[0]}
-                      className={`border-b border-[#e8eef5] last:border-b-0 ${
-                        index === 0 ? 'bg-gold-50/60' : index % 2 ? 'bg-[#fbfdff]' : 'bg-white'
-                      }`}
-                    >
-                      {row.map((cell, cellIndex) => (
-                        <td
-                          key={`${row[0]}-${cellIndex}`}
-                          className={`px-4 py-3 align-top text-[12px] leading-relaxed ${
-                            cellIndex === 0 ? 'font-extrabold text-brand-900' : 'text-[#5b6b7f]'
-                          }`}
-                        >
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-[10.5px] font-medium leading-relaxed text-[#7c8b9d]">{c.services.note}</p>
           </div>
         </section>
 
@@ -968,114 +773,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
                 Butterworth, Penang · photo by philip.mallis · CC BY-SA 2.0
               </figcaption>
             </figure>
-          </div>
-        </section>
-
-        {/* Classes */}
-        <section id="classes" className="scroll-mt-28">
-          <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
-            <p className={eyebrow}>
-              <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
-              {c.classes.eyebrow}
-            </p>
-            <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight text-brand-950 md:text-3xl">
-              {c.classes.title}
-            </h2>
-
-            <figure className="mt-7">
-              <div className="overflow-hidden rounded-md border border-[#dbe4ee]">
-                <img
-                  src="/images/ets/ets-kl-sentral.jpg"
-                  alt={lang === 'bm' ? 'Tren ETS di platform KL Sentral' : 'An ETS train at a KL Sentral platform'}
-                  width={1200}
-                  height={800}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-[170px] w-full object-cover object-center md:h-[210px]"
-                />
-              </div>
-              <figcaption className="mt-2 text-[9.5px] font-medium text-[#94a3b8]">
-                KL Sentral · photo by *angys* · CC BY-SA 4.0
-              </figcaption>
-            </figure>
-
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {c.classes.items.map((item) => (
-                <article key={item.name} className="overflow-hidden rounded-md border border-[#dbe4ee] bg-white">
-                  <div className={`h-[3px] w-full ${CLASS_TONE[item.tone]}`} />
-                  <div className="p-5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="font-display text-lg font-extrabold tracking-tight text-brand-950">{item.name}</h3>
-                      <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#94a3b8]">
-                        ETS
-                      </span>
-                    </div>
-                    <p className="mt-2 min-h-[3.5rem] text-[12px] leading-relaxed text-[#5b6b7f]">{item.summary}</p>
-                    <ul className="mt-4 space-y-2 border-t border-[#eef1f5] pt-4">
-                      {item.points.map((point) => (
-                        <li key={point} className="flex items-start gap-2 text-[11.5px] font-medium text-[#334155]">
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden="true" />
-                          {point}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <p className="mt-5 max-w-3xl text-[10.5px] leading-relaxed text-[#7c8b9d]">{c.classes.note}</p>
-          </div>
-        </section>
-
-        {/* On board */}
-        <section id="onboard" className="scroll-mt-28 bg-brand-950">
-          <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
-            <div className="grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
-              <figure className="order-2 lg:order-1">
-                <div className="overflow-hidden rounded-md border border-white/15 bg-white/5 p-1.5">
-                  <img
-                    src="/images/ets/ets-interior.jpg"
-                    alt={c.onboard.alt}
-                    width={1200}
-                    height={800}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-[260px] w-full rounded-sm object-cover md:h-[360px]"
-                  />
-                </div>
-                <figcaption className="mt-2 text-[9.5px] font-medium text-white/40">
-                  ETS Class 93 interior · photo by Cmglee · CC BY-SA 4.0
-                </figcaption>
-              </figure>
-
-              <div className="order-1 lg:order-2">
-                <p className={eyebrowLight}>
-                  <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
-                  {c.onboard.eyebrow}
-                </p>
-                <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight text-white md:text-3xl">
-                  {c.onboard.title}
-                </h2>
-                <p className="mt-3 max-w-lg text-[12.5px] leading-relaxed text-white/60">{c.onboard.intro}</p>
-
-                <div className="mt-7 grid gap-x-6 gap-y-5 sm:grid-cols-2">
-                  {c.onboard.items.map((item) => {
-                    const Icon = FACILITY_ICONS[item.icon];
-                    return (
-                      <div key={item.title} className="flex gap-3">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-white/15 bg-white/5 text-gold-300">
-                          <Icon className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                        <div>
-                          <h3 className="text-[12px] font-bold text-white">{item.title}</h3>
-                          <p className="mt-0.5 text-[11px] leading-relaxed text-white/55">{item.desc}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -1152,54 +849,6 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
           </div>
         </section>
 
-        {/* Popular routes */}
-        <section className="relative isolate overflow-hidden bg-brand-950">
-          <img
-            src="/images/ets/ets-class93-butterworth.jpg"
-            alt=""
-            aria-hidden="true"
-            width={1600}
-            height={700}
-            loading="lazy"
-            decoding="async"
-            className="absolute inset-0 -z-10 h-full w-full object-cover"
-          />
-          <div className="absolute inset-0 -z-10 bg-brand-950/88" />
-          <div className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-20">
-            <p className={eyebrowLight}>
-              <span className="h-px w-6 bg-gold-400" aria-hidden="true" />
-              {c.routes.eyebrow}
-            </p>
-            <h2 className="mt-4 max-w-2xl font-display text-2xl font-extrabold tracking-tight text-white md:text-3xl">
-              {c.routes.title}
-            </h2>
-
-            <div className="mt-8 grid gap-3 md:grid-cols-2">
-              {c.routes.items.map(([from, to]) => (
-                <button
-                  key={`${from}-${to}`}
-                  type="button"
-                  onClick={() => selectRoute(from, to)}
-                  className="group flex cursor-pointer items-center justify-between gap-4 rounded-sm border border-white/10 bg-white px-4 py-3.5 text-left transition hover:border-gold-300"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Train className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
-                    <span className="truncate text-[12.5px] font-bold text-brand-950">
-                      {from}
-                      <span className="mx-1.5 text-[#94a3b8]">→</span>
-                      {to}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-[10.5px] font-bold text-brand-700 transition group-hover:text-brand-900">
-                    {c.routes.action}
-                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
-
         {/* FAQ */}
         <section id="faq" className="scroll-mt-28">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 py-16 md:px-8 md:py-20 lg:grid-cols-[0.8fr_1.2fr]">
@@ -1235,7 +884,7 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
       {/* Footer */}
       <footer className="border-t-[3px] border-gold-400 bg-brand-950 text-white">
         <div className="mx-auto max-w-7xl px-4 py-12 md:px-8">
-          <div className="grid gap-10 md:grid-cols-[1.4fr_0.8fr_0.8fr_1.4fr]">
+          <div className="grid gap-10 md:grid-cols-[1.4fr_0.8fr_1.4fr]">
             <div>
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-[4px] bg-white/10 text-gold-300">
@@ -1263,33 +912,11 @@ export default function LandingPage({ lang, onAuth, onGuest }: LandingPageProps)
             <div>
               <h3 className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-gold-300">{c.footer.explore}</h3>
               <ul className="mt-3 space-y-2 text-[11.5px] font-medium text-white/60">
+                <li><a className="hover:text-white" href="#ai-travel">{c.nav.ai}</a></li>
                 <li><a className="hover:text-white" href="#about">{c.nav.about}</a></li>
                 <li><a className="hover:text-white" href="#network">{c.nav.network}</a></li>
-                <li><a className="hover:text-white" href="#services">{c.nav.services}</a></li>
-                <li><a className="hover:text-white" href="#classes">{c.nav.classes}</a></li>
                 <li><a className="hover:text-white" href="#predict">{c.nav.predict}</a></li>
                 <li><a className="hover:text-white" href="#faq">{c.nav.faq}</a></li>
-              </ul>
-            </div>
-
-            <div>
-              <h3 className="text-[9.5px] font-extrabold uppercase tracking-[0.2em] text-gold-300">{c.footer.account}</h3>
-              <ul className="mt-3 space-y-2 text-[11.5px] font-medium text-white/60">
-                <li>
-                  <button type="button" className="cursor-pointer hover:text-white" onClick={() => onAuth('signin')}>
-                    {c.signIn}
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="cursor-pointer hover:text-white" onClick={() => onAuth('register')}>
-                    {c.register}
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="cursor-pointer hover:text-white" onClick={startGuest} disabled={guestBusy}>
-                    {c.hero.secondary}
-                  </button>
-                </li>
               </ul>
             </div>
 

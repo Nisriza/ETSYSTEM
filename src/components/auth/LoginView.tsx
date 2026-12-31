@@ -16,8 +16,6 @@ interface LoginViewProps {
   redirectPath?: string;
   /** Current UI language; the login screen copy follows it. */
   lang?: LoginLang;
-  /** Which form to show when the card opens. */
-  initialMode?: 'signin' | 'register';
   /** Returns to the public ETS information page. */
   onBackToLanding?: () => void;
 }
@@ -32,7 +30,8 @@ const COPY = {
       'Save trips and share crowd feedback',
     ],
     signIn: 'Sign In',
-    register: 'Register New Account',
+    register: 'Register',
+    tabsLabel: 'Sign in or register',
     signInIntro: 'Sign in to continue to your dashboard.',
     registerIntro: 'Create an account to save trips and unlock every feature.',
     quickAccess: 'Quick access',
@@ -52,8 +51,6 @@ const COPY = {
     createAccount: 'Create Account',
     signInNow: 'Sign In Now',
     forgot: 'Forgot Password?',
-    toggleRegister: "Don't have an account? Register here",
-    toggleSignIn: 'Already have an account? Sign In',
     googleLabel: 'Sign in with Google',
     googleLoading: 'Redirecting to Google...',
     googleUnavailable:
@@ -85,7 +82,8 @@ const COPY = {
       'Simpan perjalanan dan kongsi maklum balas penumpang',
     ],
     signIn: 'Log Masuk',
-    register: 'Daftar Akaun Baru',
+    register: 'Daftar',
+    tabsLabel: 'Log masuk atau daftar',
     signInIntro: 'Log masuk untuk meneruskan ke papan pemuka anda.',
     registerIntro: 'Cipta akaun untuk menyimpan perjalanan dan membuka semua ciri.',
     quickAccess: 'Akses pantas',
@@ -105,8 +103,6 @@ const COPY = {
     createAccount: 'Buat Akaun',
     signInNow: 'Log Masuk Sekarang',
     forgot: 'Lupa Kata Laluan?',
-    toggleRegister: 'Tiada akaun? Daftar di sini',
-    toggleSignIn: 'Sudah ada akaun? Log Masuk',
     googleLabel: 'Log masuk dengan Google',
     googleLoading: 'Mengalih ke Google...',
     googleUnavailable:
@@ -136,13 +132,12 @@ export default function LoginView({
   initialError = null,
   lang = 'en',
   redirectPath = lang === 'bm' ? '/bm' : '/',
-  initialMode = 'signin',
   onBackToLanding,
 }: LoginViewProps) {
   const language: LoginLang = lang === 'bm' ? 'bm' : 'en';
   const c = COPY[language];
 
-  const [isRegister, setIsRegister] = useState(initialMode === 'register');
+  const [isRegister, setIsRegister] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
@@ -367,10 +362,34 @@ export default function LoginView({
         {/* Form column */}
         <section className="flex min-w-0 flex-col p-7 md:p-9" id="form-container">
           <div className="mb-5">
-            <h2 className="font-display text-xl font-extrabold text-[#111827]" id="action-heading">
-              {isRegister ? c.register : c.signIn}
-            </h2>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-[#64748b]" id="action-subheading">
+            <div
+              className="grid grid-cols-2 gap-1 rounded-xl bg-[#f1f5f9] p-1"
+              role="group"
+              aria-label={c.tabsLabel}
+              id="auth-mode-tabs"
+            >
+              {([false, true] as const).map((registerTab) => (
+                <button
+                  key={registerTab ? 'register' : 'signin'}
+                  id={registerTab ? 'tab-register' : 'tab-signin'}
+                  type="button"
+                  aria-pressed={isRegister === registerTab}
+                  disabled={loading}
+                  onClick={() => {
+                    setIsRegister(registerTab);
+                    resetAlerts();
+                  }}
+                  className={`cursor-pointer rounded-lg px-3 py-2.5 text-[13px] font-extrabold transition disabled:cursor-not-allowed ${
+                    isRegister === registerTab
+                      ? 'bg-white text-[#3162a6] shadow-sm'
+                      : 'text-[#64748b] hover:text-[#3162a6]'
+                  }`}
+                >
+                  {registerTab ? c.register : c.signIn}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-[11.5px] leading-relaxed text-[#64748b]" id="action-subheading">
               {isRegister ? c.registerIntro : c.signInIntro}
             </p>
           </div>
@@ -536,19 +555,6 @@ export default function LoginView({
             )}
           </form>
 
-          <div className="mt-5 border-t border-[#e2e8f0] pt-4 text-center" id="form-toggle-wrapper">
-            <button
-              id="btn-toggle-auth-mode"
-              type="button"
-              className="cursor-pointer text-xs font-bold text-[#3162a6] transition hover:text-[#27508a]"
-              onClick={() => {
-                setIsRegister(!isRegister);
-                resetAlerts();
-              }}
-            >
-              {isRegister ? c.toggleSignIn : c.toggleRegister}
-            </button>
-          </div>
         </section>
         </div>
       </div>
