@@ -9,7 +9,6 @@ import {
   Loader2,
   Lock,
   MapPin,
-  Send,
   Sparkles,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -36,7 +35,6 @@ interface ChatResponse {
 
 interface ChatMessage {
   id: number;
-  role: 'user' | 'assistant';
   text: string;
   places?: Place[];
 }
@@ -68,7 +66,7 @@ const CATEGORIES = [
 const COPY = {
   en: {
     title: 'AI nearby explorer',
-    subtitle: 'Pick a district, then a station, and chat with Gemini about places within 10 km.',
+    subtitle: 'Pick a district, station and category, and Gemini suggests places within 10 km.',
     radius: 'Within 10 km',
     district: 'District / state',
     districtPlaceholder: 'Choose a district',
@@ -78,15 +76,12 @@ const COPY = {
     back: 'Back',
     category: 'What are you looking for?',
     categoryPlaceholder: 'Choose a category',
-    start: 'Start AI chat',
-    chatTitle: 'Travel chat',
-    inputPlaceholder: 'Ask about places near this station…',
-    send: 'Send',
+    start: 'Get AI suggestions',
     change: 'Change station',
     loading: 'Gemini is checking places within 10 km…',
     lockedTitle: 'Log in to use the AI nearby explorer',
     lockedBody:
-      'The Gemini travel chat suggests restaurants, attractions and night markets within 10 km of an ETS station. Guests can still run ridership predictions.',
+      'Google Gemini suggests restaurants, attractions and night markets within 10 km of an ETS station. Guests can still run ridership predictions.',
     lockedCta: 'Log in / register',
     error: 'The travel assistant could not answer. Please try again.',
     noPlaces: 'No places found for this category within 10 km.',
@@ -96,7 +91,7 @@ const COPY = {
   },
   bm: {
     title: 'Penjelajah AI berdekatan',
-    subtitle: 'Pilih daerah, kemudian stesen, dan berbual dengan Gemini tentang tempat dalam 10 km.',
+    subtitle: 'Pilih daerah, stesen dan kategori, dan Gemini akan cadangkan tempat dalam 10 km.',
     radius: 'Dalam 10 km',
     district: 'Daerah / negeri',
     districtPlaceholder: 'Pilih daerah',
@@ -106,15 +101,12 @@ const COPY = {
     back: 'Kembali',
     category: 'Apa yang anda cari?',
     categoryPlaceholder: 'Pilih kategori',
-    start: 'Mulakan sembang AI',
-    chatTitle: 'Sembang perjalanan',
-    inputPlaceholder: 'Tanya tentang tempat berhampiran stesen ini…',
-    send: 'Hantar',
+    start: 'Dapatkan cadangan AI',
     change: 'Tukar stesen',
     loading: 'Gemini sedang menyemak tempat dalam 10 km…',
     lockedTitle: 'Log masuk untuk guna penjelajah AI',
     lockedBody:
-      'Sembang perjalanan Gemini mencadangkan restoran, tarikan dan pasar malam dalam 10 km dari stesen ETS. Tetamu masih boleh membuat ramalan penumpang.',
+      'Google Gemini mencadangkan restoran, tarikan dan pasar malam dalam 10 km dari stesen ETS. Tetamu masih boleh membuat ramalan penumpang.',
     lockedCta: 'Log masuk / daftar',
     error: 'Pembantu perjalanan gagal menjawab. Sila cuba lagi.',
     noPlaces: 'Tiada tempat untuk kategori ini dalam 10 km.',
@@ -168,7 +160,6 @@ export default function AttractionChat({
   const [stationId, setStationId] = useState<number | null>(defaultMatch?.id ?? null);
   const [category, setCategory] = useState<string>('restaurant');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState(true);
@@ -193,21 +184,10 @@ export default function AttractionChat({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages, loading, stage]);
 
-  const ask = async (text: string) => {
+  const loadSuggestions = async () => {
     if (stationId == null || loading) return;
     setLoading(true);
     setError(null);
-
-    if (text.trim()) {
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId.current++, role: 'user', text: text.trim() },
-      ]);
-    }
-
-    const history = messages
-      .slice(-8)
-      .map((message) => ({ role: message.role, text: message.text }));
 
     try {
       const res = await apiFetch(`/api/stations/${stationId}/attractions/chat`, {
@@ -217,9 +197,7 @@ export default function AttractionChat({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          message: text.trim(),
           category,
-          history,
           lang,
         }),
       });
@@ -232,7 +210,6 @@ export default function AttractionChat({
         ...prev,
         {
           id: nextId.current++,
-          role: 'assistant',
           text: payload.reply || c.noPlaces,
           places: payload.attractions || [],
         },
@@ -249,22 +226,13 @@ export default function AttractionChat({
     setMessages([]);
     setError(null);
     setStage('chat');
-    void ask('');
+    void loadSuggestions();
   };
 
   const resetChat = () => {
     setMessages([]);
-    setInput('');
     setError(null);
     setStage('place');
-  };
-
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const text = input.trim();
-    if (!text || loading) return;
-    setInput('');
-    void ask(text);
   };
 
   const categoryLabel = (value: string) =>
@@ -446,20 +414,11 @@ export default function AttractionChat({
 
             <div className="max-h-80 space-y-3 overflow-y-auto rounded-xl bg-slate-50/70 p-3">
               {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-3 py-2 text-[11.5px] leading-relaxed shadow-sm ${
-                      message.role === 'user'
-                        ? 'rounded-br-sm bg-indigo-600 text-white'
-                        : 'rounded-bl-sm border border-slate-100 bg-white text-slate-700'
-                    }`}
-                  >
+                <div key={message.id} className="flex justify-start">
+                  <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-slate-100 bg-white px-3 py-2 text-[11.5px] leading-relaxed text-slate-700 shadow-sm">
                     <p className="whitespace-pre-line">{message.text}</p>
 
-                    {message.role === 'assistant' && message.places && message.places.length > 0 && (
+                    {message.places && message.places.length > 0 && (
                       <ul className="mt-2 space-y-1.5">
                         {message.places.map((place, index) => (
                           <li
@@ -527,24 +486,6 @@ export default function AttractionChat({
                 {error}
               </p>
             )}
-
-            <form onSubmit={submit} className="mt-3 flex items-stretch gap-2">
-              <input
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder={c.inputPlaceholder}
-                disabled={loading}
-                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-indigo-500 disabled:bg-slate-50"
-              />
-              <button
-                type="submit"
-                disabled={loading || !input.trim()}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                {c.send}
-              </button>
-            </form>
           </div>
         )}
       </div>

@@ -11,7 +11,6 @@ import AdminViewBM from './components/admin/AdminViewBM.tsx';
 import { Train, LogOut, LogIn, Loader2, User as UserIcon, HelpCircle } from 'lucide-react';
 import TutorialOverlay from './components/shared/TutorialOverlay.tsx';
 import InstallAppButton from './components/shared/InstallAppButton.tsx';
-import AIAssistant from './components/shared/AIAssistant.tsx';
 import { getTutorialStepsForRole, markTutorialCompleted } from './lib/tutorial.ts';
 import { apiFetch } from './lib/api.ts';
 import { bridgeSupabaseSession } from './lib/supabaseAuth.ts';
@@ -367,7 +366,6 @@ function AppContent() {
         {user.role === 'operator' && (isBM ? <OperatorViewBM user={user} token={token} onNewToken={handleNewToken} /> : <OperatorView user={user} token={token} onNewToken={handleNewToken} />)}
         {user.role === 'admin' && (isBM ? <AdminViewBM user={user} token={token} onNewToken={handleNewToken} /> : <AdminView user={user} token={token} onNewToken={handleNewToken} />)}
       </main>
-      <AIAssistant token={token} />
 
       <footer className="bg-white border-t border-[#e2e8f0] py-5 text-center text-[10.5px] font-medium text-[#64748b] mt-auto" id="app-footer">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">

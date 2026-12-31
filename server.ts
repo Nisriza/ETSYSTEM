@@ -2340,57 +2340,6 @@ app.post('/api/translate/batch', async (req, res) => {
 });
 
 // ==========================================
-// AI ROUTE / DESTINATION ASSISTANT (server-side, key never exposed)
-// ==========================================
-app.post('/api/ai/assistant', async (req, res) => {
-  const message = String(req.body?.message || '').trim();
-  if (!message) return res.status(400).json({ error: 'Message is required.' });
-
-  try {
-    const db = await getDB();
-    const stations = await db.all('SELECT id, name, state FROM Stations ORDER BY name ASC');
-    let destinations = [];
-    try { destinations = await db.all("SELECT d.id, d.name, d.category, d.notes, s.name AS station_name FROM Destinations d LEFT JOIN Stations s ON s.id = d.nearest_station_id ORDER BY d.name ASC"); } catch { destinations = []; }
-
-    const stationNames = stations.map((s) => s.name).join(', ');
-    const destNames = destinations.map((d) => d.name + ' (nearest station: ' + (d.station_name || 'unknown') + ')').join('; ');
-
-    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
-    if (!apiKey) {
-      const lower = message.toLowerCase();
-      const matchedStation = stations.find((s) => lower.includes(String(s.name).toLowerCase()));
-      const matchedDest = destinations.find((d) => lower.includes(String(d.name).toLowerCase()));
-      let reply = 'AI assistant is not configured (set GEMINI_API_KEY). Here is a basic lookup:\n\n';
-      if (matchedDest) reply += 'Nearest station to ' + matchedDest.name + ': ' + (matchedDest.station_name || 'unknown') + '.\n';
-      if (matchedStation) reply += 'Station found: ' + matchedStation.name + ' (' + matchedStation.state + ').\n';
-      if (!matchedStation && !matchedDest) reply += 'Available stations: ' + stationNames + '.\nDestinations on file: ' + (destNames || 'none yet') + '.';
-      return res.json({ reply: reply, source: 'rule-based', configured: false });
-    }
-
-    const systemPrompt = 'You are a helpful assistant for the ETS Rider Predict System public transport system (Malaysia ETS trains).\nYou help users find destinations, nearby stations, and routes.\nFACTUAL DATA (use only this; do not invent stations, routes, distances, or times):\nStations: ' + stationNames + '\nDestinations on file: ' + (destNames || 'none') + '\nRules:\n- If a station/destination is not in the data, say it is unavailable; do not invent.\n- Ask a follow-up question when origin or destination is missing.\n- Keep answers concise and clear.\n- Never claim a prediction is guaranteed.';
-
-    const geminiRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: message }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-      }),
-    });
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      return res.status(502).json({ error: 'AI service unavailable.', details: errText.slice(0, 300) });
-    }
-    const data = await geminiRes.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Sorry, I could not generate a response.';
-    res.json({ reply: reply, source: 'gemini', configured: true });
-  } catch (error) {
-    console.error('AI assistant error:', error);
-    res.status(500).json({ error: 'AI assistant failed.' });
-  }
-});
-
-// ==========================================
 // NEARBY ATTRACTIONS (per station: curated Destinations + Gemini suggestions)
 // ------------------------------------------
 // AI rows are cached in the existing Destinations table (source = 'ai'), so
@@ -2741,8 +2690,8 @@ function buildAttractionChatFallback(
     .map((place) => `${place.name}${place.distanceKm != null ? ` (${place.distanceKm} km)` : ''}`)
     .join(', ');
   return lang === 'bm'
-    ? `Di sekitar stesen ${station.name} (dalam ${ATTRACTION_CHAT_RADIUS_KM} km), ini yang saya jumpa: ${top}. Anda boleh tanya tentang makanan, tempat menarik atau pasar malam.`
-    : `Near ${station.name} station (within ${ATTRACTION_CHAT_RADIUS_KM} km), here is what I found: ${top}. Ask me about food, attractions, or night markets.`;
+    ? `Di sekitar stesen ${station.name} (dalam ${ATTRACTION_CHAT_RADIUS_KM} km), ini yang saya jumpa: ${top}.`
+    : `Near ${station.name} station (within ${ATTRACTION_CHAT_RADIUS_KM} km), here is what I found: ${top}.`;
 }
 
 async function generateAttractionChatReply(opts: {
@@ -2771,7 +2720,8 @@ async function generateAttractionChatReply(opts: {
     `Every provided place is within ${ATTRACTION_CHAT_RADIUS_KM} km of the station.\n` +
     `Reply conversationally in ${lang === 'bm' ? 'Bahasa Melayu' : 'English'} using 2-4 short sentences. ` +
     `Mention the nearest 2-3 places with their distances. If the list is empty, say that nothing was found ` +
-    `within ${ATTRACTION_CHAT_RADIUS_KM} km and suggest another category or nearby station.\n` +
+    `within ${ATTRACTION_CHAT_RADIUS_KM} km and suggest another category or nearby station. ` +
+    `The user cannot reply, so do not ask questions or invite a follow-up.\n` +
     `PROVIDED PLACES:\n${placeLines || '(none)'}`;
 
   const contents: any[] = [];

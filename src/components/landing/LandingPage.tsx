@@ -100,18 +100,18 @@ const COPY = {
     },
     ai: {
       eyebrow: 'Travel ideas by Google AI',
-      title: 'Arriving soon? Ask Google AI where to go.',
-      body: 'After your forecast, chat with Google Gemini about what is around your destination station. It suggests places to eat, visit and take photos, so the trip is planned beyond the train.',
+      title: 'Arriving soon? Let Google AI suggest where to go.',
+      body: 'After your forecast, pick a station and what you feel like doing. Google Gemini suggests places to eat, visit and take photos, so the trip is planned beyond the train.',
       points: [
         'Suggestions within 10 km of your ETS station',
         'Food, attractions, night markets, history and shopping',
-        'Ask in English or Bahasa Melayu',
+        'Available in English and Bahasa Melayu',
       ],
       cta: 'Plan my trip with AI',
       note: 'Free with a passenger account.',
       chatTitle: 'AI nearby explorer',
-      sample: 'Example chat',
-      question: 'I have one afternoon in Ipoh. Where should I go?',
+      sample: 'Example',
+      selection: 'Ipoh · Anything nearby',
       answer: 'Stay around the old town, close to Ipoh station. These are easy to combine in one afternoon:',
       places: [
         ['Concubine Lane', 'Shopping'],
@@ -239,18 +239,18 @@ const COPY = {
     },
     ai: {
       eyebrow: 'Cadangan perjalanan oleh Google AI',
-      title: 'Dah nak sampai? Tanya Google AI nak ke mana.',
-      body: 'Selepas dapat ramalan, berbual dengan Google Gemini tentang tempat di sekitar stesen destinasi anda. Ia mencadangkan tempat makan, tempat menarik dan lokasi bergambar, jadi perjalanan anda dirancang sampai ke destinasi.',
+      title: 'Dah nak sampai? Biar Google AI cadangkan tempat.',
+      body: 'Selepas dapat ramalan, pilih stesen dan jenis tempat yang anda mahu. Google Gemini mencadangkan tempat makan, tempat menarik dan lokasi bergambar, jadi perjalanan anda dirancang sampai ke destinasi.',
       points: [
         'Cadangan dalam 10 km dari stesen ETS anda',
         'Makanan, tarikan, pasar malam, sejarah dan beli-belah',
-        'Tanya dalam Bahasa Melayu atau Inggeris',
+        'Tersedia dalam Bahasa Melayu dan Inggeris',
       ],
       cta: 'Rancang trip dengan AI',
       note: 'Percuma dengan akaun penumpang.',
       chatTitle: 'Penjelajah AI berdekatan',
-      sample: 'Contoh perbualan',
-      question: 'Saya ada satu petang di Ipoh. Patut pergi mana?',
+      sample: 'Contoh',
+      selection: 'Ipoh · Apa-apa berdekatan',
       answer: 'Mulakan di bandar lama, dekat dengan stesen Ipoh. Tempat ini mudah digabungkan dalam satu petang:',
       places: [
         ['Concubine Lane', 'Beli-belah'],
@@ -689,10 +689,11 @@ export default function LandingPage({ lang, onStart }: LandingPageProps) {
                 <span className="text-[10.5px] font-semibold text-white/70">{c.ai.sample}</span>
               </figcaption>
               <div className="space-y-3 p-4 md:p-5">
-                <p className="ml-auto w-fit max-w-[85%] rounded-md bg-brand-700 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">
-                  {c.ai.question}
+                <p className="flex items-center gap-1.5 text-[12.5px] font-bold text-brand-950">
+                  <MapPin className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
+                  {c.ai.selection}
                 </p>
-                <div className="max-w-[92%] rounded-md border border-[#dbe4ee] bg-white px-3.5 py-3">
+                <div className="rounded-md border border-[#dbe4ee] bg-white px-3.5 py-3">
                   <p className="text-[12.5px] leading-relaxed text-[#334155]">{c.ai.answer}</p>
                   <ul className="mt-3 divide-y divide-[#eef1f5] border-t border-[#eef1f5]">
                     {c.ai.places.map(([name, kind]) => (
