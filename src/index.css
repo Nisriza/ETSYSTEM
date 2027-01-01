@@ -192,3 +192,44 @@
   margin-bottom: 0;
   padding-bottom: 0;
 }
+
+/* ---------- Fit every phone and screen size (layout only) ---------- */
+@media (max-width: 767px) {
+  /* iPhone zooms the page in when a field has text smaller than 16px. */
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Keeps the header buttons on one row where they fit. */
+  #btn-logout,
+  #btn-guest-signin {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+}
+
+/* On small screens the menu takes several rows, so it scrolls away with the page. */
+@media (max-width: 767px), (max-height: 500px) {
+  #dash-menu,
+  #op-nav-menu,
+  #admin-header-nav {
+    position: static;
+  }
+}
+
+/* A pop-up box never grows taller than the screen: it scrolls inside. */
+.fixed.inset-0.flex > div {
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+#tutorial-tooltip {
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}

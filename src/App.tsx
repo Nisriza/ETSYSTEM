@@ -282,7 +282,7 @@ function AppContent() {
                 {'ETS Rider Predict System'}
               </h1>
               <p className="text-[10.5px] text-[#64748b] font-medium mt-1">
-                {isBM ? 'Sistem Ramalan Ridership Pengangkutan Awam & Perancangan Perjalanan' : 'Public Transport Ridership Prediction & Travel Planning System'}
+                {isBM ? 'Sistem Ramalan Ridership ETS & Perancangan Perjalanan' : 'ETS Ridership Prediction & Travel Planning System'}
               </p>
             </div>
           </div>

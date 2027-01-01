@@ -301,7 +301,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
             </div>
           </div>
 
-          <div className="flex items-center gap-2" id="op-tab-select">
+          <div className="flex flex-wrap items-center gap-2" id="op-tab-select">
             <button
               id="subtab-btn-analytics"
               onClick={() => { setActiveSubTab('analytics'); }}
@@ -370,7 +370,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
               {step >= 1 && (
                 <div className="space-y-4 border-l-2 border-slate-100 pl-4 py-1" id="step-1-block">
                   <div className="flex items-center gap-2 text-slate-700 font-bold text-sm mb-4">
-                    <span className="w-5 h-5 bg-slate-900 text-white rounded-full inline-flex items-center justify-center text-xs">1</span>
+                    <span className="w-5 h-5 shrink-0 bg-slate-900 text-white rounded-full inline-flex items-center justify-center text-xs">1</span>
                     {'Choose Station Nodes'}
                   </div>
 
@@ -475,7 +475,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
               {step >= 2 && (
                 <div className="mt-8 border-l-2 border-indigo-200 pl-4 py-1" id="step-2-block">
                   <div className="flex items-center gap-2 text-slate-700 font-bold text-sm mb-4">
-                    <span className="w-5 h-5 bg-indigo-600 text-white rounded-full inline-flex items-center justify-center text-xs">2</span>
+                    <span className="w-5 h-5 shrink-0 bg-indigo-600 text-white rounded-full inline-flex items-center justify-center text-xs">2</span>
                     {'Input Departure Date & Time Frame'}
                   </div>
 
@@ -515,7 +515,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
                   )}
 
                   {step === 2 && (
-                    <div className="mt-4 flex gap-2">
+                    <div className="mt-4 flex flex-wrap gap-2">
                       <button
                         id="btn-run-prediction"
                         onClick={runPrediction}
@@ -541,7 +541,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
               {step === 3 && predictionResult && (
                 <div className="mt-8 border-l-2 border-emerald-500 pl-4 py-1" id="step-3-block">
                   <div className="flex items-center gap-2 text-slate-700 font-bold text-sm mb-4">
-                    <span className="w-5 h-5 bg-slate-900 text-white rounded-full inline-flex items-center justify-center text-xs">3</span>
+                    <span className="w-5 h-5 shrink-0 bg-slate-900 text-white rounded-full inline-flex items-center justify-center text-xs">3</span>
                     {'Diagnostic Report & Estimations'}
                   </div>
 
@@ -555,7 +555,7 @@ export default function OperatorView({ user, token, onNewToken }: OperatorViewPr
                   <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl md:flex items-center justify-between gap-6">
                     <div>
                       <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{'Ridership Forecast'}</p>
-                      <h4 className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
+                      <h4 className="text-3xl leading-tight font-extrabold text-slate-900 mt-2 font-mono">
                         {predictionResult.predictedRidership} <span className="text-sm font-sans font-medium text-slate-500">{'people on this route'}</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">

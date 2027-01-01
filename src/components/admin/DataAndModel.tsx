@@ -250,7 +250,7 @@ export default function DataAndModel({ lang, token, notify, onChanged }: DataAnd
         {!files?.length ? (
           <p className="text-xs text-slate-500 py-4">{files ? t.none : t.loading}</p>
         ) : (
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <div className="relative overflow-x-auto border border-slate-200 rounded-xl">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50 text-left text-slate-500">
                 <tr>

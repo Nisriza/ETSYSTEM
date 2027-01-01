@@ -431,7 +431,7 @@ export default function LandingPage({ lang, onStart }: LandingPageProps) {
       <header className="sticky top-0 z-40">
         {/* Utility strip */}
         <div className="bg-brand-950 text-white/70">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] md:px-8">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.02em] sm:tracking-[0.14em] md:px-8">
             <span className="truncate text-white/60">{c.utilityLeft}</span>
             <div className="flex shrink-0 items-center gap-3">
               <div className="flex items-center gap-1" aria-label={c.langLabel}>

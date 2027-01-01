@@ -91,6 +91,7 @@ export default function PredictionChart({ lang, loading, data }: PredictionChart
                   contentStyle={{ fontSize: 12 }}
                 />
                 <Legend
+                  height={40}
                   itemSorter={null}
                   iconType="square"
                   iconSize={10}

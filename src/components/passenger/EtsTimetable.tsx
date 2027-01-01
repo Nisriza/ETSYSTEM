@@ -118,10 +118,10 @@ export default function EtsTimetable({ lang, compact = false, from, to }: EtsTim
 
         <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
           {visible.map((d) => (
-            <div key={d.train} className="flex items-center gap-2.5 rounded-sm border border-[#e8eef5] bg-[#fbfdff] px-3 py-2">
+            <div key={d.train} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-sm border border-[#e8eef5] bg-[#fbfdff] px-3 py-2">
               <span className="w-12 shrink-0 text-[14px] font-extrabold text-brand-900">{d.time}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#94a3b8]" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-[1_1_6rem]">
                 <p className="text-[12.5px] font-bold text-[#1e293b]">{d.destination}</p>
                 <p className="text-[11.5px] text-[#5b6b7f]">
                   {c.arrives} {d.arrival}{d.nextDay ? ` (${c.nextDay})` : ''}{d.friSunOnly ? ` · ${c.friSun}` : ''}

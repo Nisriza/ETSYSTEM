@@ -23,7 +23,7 @@ interface LoginViewProps {
 const COPY = {
   en: {
     brandTag: 'Electric Train Service',
-    subtitle: 'Public Transport Ridership Prediction & Travel Planning System',
+    subtitle: 'ETS Ridership Prediction & Travel Planning System',
     features: [
       'Forecast ridership by route, date and time',
       'Plan around public holidays and peak demand',
@@ -75,7 +75,7 @@ const COPY = {
   },
   bm: {
     brandTag: 'Perkhidmatan Kereta Api Elektrik',
-    subtitle: 'Sistem Ramalan Ridership Pengangkutan Awam & Perancangan Perjalanan',
+    subtitle: 'Sistem Ramalan Ridership ETS & Perancangan Perjalanan',
     features: [
       'Ramal jumlah penumpang mengikut laluan, tarikh dan masa',
       'Rancang perjalanan mengikut cuti umum dan permintaan puncak',

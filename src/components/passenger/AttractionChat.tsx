@@ -415,7 +415,7 @@ export default function AttractionChat({
             <div className="max-h-80 space-y-3 overflow-y-auto rounded-xl bg-slate-50/70 p-3">
               {messages.map((message) => (
                 <div key={message.id} className="flex justify-start">
-                  <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-slate-100 bg-white px-3 py-2 text-[11.5px] leading-relaxed text-slate-700 shadow-sm">
+                  <div className="max-w-full sm:max-w-[85%] rounded-2xl rounded-bl-sm border border-slate-100 bg-white px-3 py-2 text-[11.5px] leading-relaxed text-slate-700 shadow-sm">
                     <p className="whitespace-pre-line">{message.text}</p>
 
                     {message.places && message.places.length > 0 && (
@@ -425,11 +425,11 @@ export default function AttractionChat({
                             key={`${place.name}-${index}`}
                             className="rounded-xl border border-slate-100 bg-slate-50/80 p-2"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
+                            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                              <div className="min-w-0 flex-[1_1_7rem]">
                                 <p className="flex items-center gap-1 text-[11px] font-bold text-slate-800">
                                   <Landmark className="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
-                                  <span className="truncate">{place.name}</span>
+                                  <span className="min-w-0 break-words">{place.name}</span>
                                 </p>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-1">
                                   <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-indigo-600">

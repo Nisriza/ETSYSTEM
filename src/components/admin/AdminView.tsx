@@ -735,7 +735,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
 
             {/* Admin Accounts */}
             <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm" id="user-section-admin">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h3 className="font-display font-extrabold text-[#111827] text-base">{'Administrator'}</h3>
                 <button onClick={() => { setNewRole('admin'); setShowProvisionModal(true); }} className="inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-xl border border-indigo-200 text-xs font-bold transition cursor-pointer">
                   <Plus className="h-3.5 w-3.5" /> {'Add Administrator'}
@@ -1291,12 +1291,12 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="station-management-card">
               <h3 className="font-display font-extrabold text-slate-800 text-lg mb-4">{'Station Management'}</h3>
 
-              <form onSubmit={handleAddStation} className="flex gap-2 mb-6">
+              <form onSubmit={handleAddStation} className="flex flex-wrap gap-2 mb-6">
                 <input
                   type="text"
                   required
                   placeholder={'Station Name'}
-                  className="flex-1 py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                  className="min-w-0 flex-[1_1_10rem] py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
                   value={newStationName}
                   onChange={(e) => setNewStationName(e.target.value)}
                 />
@@ -1304,7 +1304,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                   type="text"
                   required
                   placeholder={'State'}
-                  className="w-28 py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                  className="min-w-0 flex-[1_1_7rem] sm:flex-none sm:w-28 py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
                   value={newStationState}
                   onChange={(e) => setNewStationState(e.target.value)}
                 />
@@ -1396,10 +1396,10 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6" id="route-management-card">
               <h3 className="font-display font-extrabold text-slate-800 text-lg mb-4">{'Route Connection Management'}</h3>
 
-              <form onSubmit={handleAddRoute} className="flex gap-2 mb-6">
+              <form onSubmit={handleAddRoute} className="flex flex-wrap gap-2 mb-6">
                 <select
                   required
-                  className="flex-1 py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                  className="min-w-0 flex-[1_1_10rem] py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
                   value={newRouteOrigin}
                   onChange={(e) => { setNewRouteOrigin(e.target.value); setNewRouteDest(''); }}
                 >
@@ -1410,7 +1410,7 @@ export default function AdminView({ user, token, onNewToken }: AdminViewProps) {
                 </select>
                 <select
                   required
-                  className="flex-1 py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                  className="min-w-0 flex-[1_1_10rem] py-2 px-3 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
                   value={newRouteDest}
                   onChange={(e) => setNewRouteDest(e.target.value)}
                 >
